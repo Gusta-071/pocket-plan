@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { installmentAmounts, invoiceFor } from '../../../shared/invoice';
 import { addMonths, formatDate, maxEntryDate, MIN_ENTRY_DATE, today } from '../../../shared/period';
 import { useAuth } from '../auth/AuthContext';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { enqueueEntry, failureAction, newClientId } from '../lib/entryQueue';
 import { EXPENSE_CLASS_LABELS, EXPENSE_CLASSES, TYPE_LABELS, type Category, type CategoryType } from '../lib/categories';
 import { formatMoney } from '../lib/money';
@@ -161,6 +161,21 @@ function FormSheet({
   // RN-86: o código do lançamento nasce com o formulário; salvar de novo (ou a fila reenviar) não duplica.
   const [clientId] = useState(newClientId);
 
+  /** RN-87: as regras simples do formulário, conferidas no aparelho antes de guardar um lançamento sem internet. */
+  function offlineProblems(): { path: string; message: string }[] {
+    const problems: { path: string; message: string }[] = [];
+    if (!(draft.amountCents > 0)) problems.push({ path: 'amountCents', message: 'O valor deve ser maior que zero.' });
+    if (!draft.date || draft.date < MIN_ENTRY_DATE) problems.push({ path: 'date', message: 'Informe uma data a partir de 01/01/2000.' });
+    else if (draft.date > maxEntryDate()) problems.push({ path: 'date', message: `A data pode ser no máximo ${formatDate(maxEntryDate())} (12 meses à frente).` });
+    if (!options.some((c) => c.id === draft.categoryId)) problems.push({ path: 'categoryId', message: 'Escolha a categoria.' });
+    if (draft.type === 'EXPENSE') {
+      if (!methods.some((m) => m.id === draft.paymentMethodId && m.selectable)) problems.push({ path: 'paymentMethodId', message: 'Escolha a forma de pagamento.' });
+      else if (isCredit && !cardOptions.some((c) => c.id === draft.cardId)) problems.push({ path: 'cardId', message: 'Escolha o cartão usado na compra.' });
+    }
+    if (parcelling && !validCount) problems.push({ path: 'installments.count', message: 'Escolha de 2 a 480 parcelas.' });
+    return problems;
+  }
+
   const save = useSubmit(async () => {
     const isExpense = draft.type === 'EXPENSE';
     const payload = {
@@ -182,6 +197,9 @@ function FormSheet({
     } catch (error) {
       // RN-87: sem internet (ou servidor fora do ar), o lançamento fica na fila do aparelho.
       if (!user || failureAction(error).kind !== 'retry') throw error;
+      // Sem o servidor para conferir, o básico é conferido aqui, para o erro aparecer agora e não na volta da internet.
+      const problems = offlineProblems();
+      if (problems.length > 0) throw new ApiError(400, { error: { code: 'VALIDATION_ERROR', message: 'Confira os campos.', fields: problems } });
       const category = categories.find((c) => c.id === draft.categoryId)?.name ?? 'Lançamento';
       enqueueEntry(user.id, {
         clientId,

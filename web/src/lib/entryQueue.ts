@@ -113,32 +113,36 @@ export const QUEUE_SENT_EVENT = 'pp-fila-enviada';
 
 let sending: Promise<number> | null = null;
 
+async function sendPending(userId: number): Promise<number> {
+  let sent = 0;
+  for (const item of readQueue(userId).filter((i) => i.status === 'pending')) {
+    try {
+      await api('/entries', { method: 'POST', body: JSON.stringify(item.payload) });
+      writeQueue(userId, withoutItem(readQueue(userId), item.clientId));
+      sent += 1;
+    } catch (error) {
+      const action = failureAction(error);
+      if (action.kind === 'reject') {
+        writeQueue(userId, withStatus(readQueue(userId), item.clientId, 'rejected', action.message));
+        continue;
+      }
+      break; // sem conexão ou sem sessão: o resto espera a próxima oportunidade
+    }
+  }
+  if (sent > 0) window.dispatchEvent(new CustomEvent(QUEUE_SENT_EVENT, { detail: sent }));
+  return sent;
+}
+
 /** Envia os itens pendentes, em ordem. Devolve quantos foram gravados. Um envio por vez. */
 export function flushQueue(userId: number): Promise<number> {
-  sending ??= (async () => {
-    let sent = 0;
-    try {
-      for (const item of readQueue(userId).filter((i) => i.status === 'pending')) {
-        try {
-          await api('/entries', { method: 'POST', body: JSON.stringify(item.payload) });
-          writeQueue(userId, withoutItem(readQueue(userId), item.clientId));
-          sent += 1;
-        } catch (error) {
-          const action = failureAction(error);
-          if (action.kind === 'reject') {
-            writeQueue(userId, withStatus(readQueue(userId), item.clientId, 'rejected', action.message));
-            continue;
-          }
-          break; // sem conexão ou sem sessão: o resto espera a próxima oportunidade
-        }
-      }
-    } finally {
-      sending = null;
-    }
-    if (sent > 0) window.dispatchEvent(new CustomEvent(QUEUE_SENT_EVENT, { detail: sent }));
-    return sent;
-  })();
-  return sending;
+  if (sending) return sending;
+  // A trava é solta depois de guardada: com a fila vazia, o envio termina na hora, e soltá-la dentro dele
+  // (antes de ser guardada) deixaria a trava presa para sempre.
+  const run = sendPending(userId).finally(() => {
+    if (sending === run) sending = null;
+  });
+  sending = run;
+  return run;
 }
 
 /** Código do lançamento (RN-86). `randomUUID` só existe em HTTPS ou localhost; fora disso, o mesmo formato. */

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
-import { failureAction, newClientId, withoutItem, withStatus, type QueuedEntry } from './entryQueue';
+import { enqueueEntry, failureAction, flushQueue, newClientId, readQueue, withoutItem, withStatus, type QueuedEntry } from './entryQueue';
 
 const item = (clientId: string): QueuedEntry => ({
   clientId,
@@ -43,5 +43,28 @@ describe('fila de lançamentos sem internet (RN-87)', () => {
     const id = newClientId();
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(newClientId()).not.toBe(id);
+  });
+});
+
+describe('envio da fila (RN-87)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('com a fila vazia ao abrir o app, os envios seguintes ainda acontecem', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    });
+    vi.stubGlobal('window', { dispatchEvent: vi.fn(), addEventListener: vi.fn() });
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ entry: {} }), { status: 201 }));
+    vi.stubGlobal('fetch', fetch);
+
+    expect(await flushQueue(99)).toBe(0); // abriu o app sem nada na fila
+    const { queuedAt: _q, status: _s, ...rest } = item('c');
+    enqueueEntry(99, rest);
+    expect(await flushQueue(99)).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(readQueue(99)).toEqual([]);
   });
 });

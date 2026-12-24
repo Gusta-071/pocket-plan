@@ -46,13 +46,28 @@ export function QueueStatus({ userId }: { userId: number }) {
   useEffect(() => {
     void send();
     const onVisible = () => document.visibilityState === 'visible' && void send();
-    window.addEventListener('online', send);
+    // O aviso de que a internet voltou costuma chegar antes de a conexão funcionar de verdade: espera um pouco.
+    let onlineTimer: ReturnType<typeof setTimeout> | undefined;
+    const onOnline = () => {
+      clearTimeout(onlineTimer);
+      onlineTimer = setTimeout(() => void send(), 1500);
+    };
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('online', send);
+      clearTimeout(onlineTimer);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [userId]);
+
+  // Ainda há pendentes e o aparelho diz estar conectado (o envio anterior falhou): tenta de novo a cada 30 segundos.
+  const hasPending = queue.some((item) => item.status === 'pending');
+  useEffect(() => {
+    if (!hasPending || !online) return;
+    const timer = setInterval(() => void send(), 30_000);
+    return () => clearInterval(timer);
+  }, [hasPending, online, userId]);
 
   useEffect(() => {
     if (!justSent) return;
@@ -68,9 +83,9 @@ export function QueueStatus({ userId }: { userId: number }) {
 
   return (
     <>
-      <div className="queue-status" role="status">
+      <div className={`queue-status ${queue.length === 0 && online ? 'queue-status--ok' : ''}`} role="status">
         {queue.length === 0 && justSent > 0 && (
-          <span className="queue-status__item queue-status__item--ok">
+          <span className="queue-status__item">
             ✓ {plural(justSent, 'lançamento enviado', 'lançamentos enviados')}
           </span>
         )}
@@ -115,10 +130,10 @@ export function QueueStatus({ userId }: { userId: number }) {
                 <li key={item.clientId}>
                   <div className="list__item list__item--static queue-item">
                     <span className="entry__text">
-                      <span className="list__label">
-                        {item.label} · {formatSigned(item.amountCents, item.type)}
+                      <span className="list__label">{item.label}</span>
+                      <span className="muted small">
+                        {formatDate(item.date)} · {formatSigned(item.amountCents, item.type)}
                       </span>
-                      <span className="muted small">{formatDate(item.date)}</span>
                       {item.status === 'pending' ? (
                         <span className="badge">Aguardando envio</span>
                       ) : (
