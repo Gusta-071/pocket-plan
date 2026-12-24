@@ -76,6 +76,8 @@ a { color: var(--color-primary); font-weight: 600; }
   display: grid;
   place-items: center;
   padding: 24px;
+  /* App instalado no iPhone: a página começa por baixo da barra de status. */
+  padding-top: calc(24px + env(safe-area-inset-top));
 }
 
 .card {
@@ -180,6 +182,7 @@ a { color: var(--color-primary); font-weight: 600; }
   justify-content: space-between;
   align-items: center;
   padding: 12px 24px;
+  padding-top: calc(12px + env(safe-area-inset-top));
   background: var(--color-surface);
   box-shadow: 0 1px 0 var(--color-border);
 }
@@ -512,9 +515,9 @@ table.visually-hidden { display: block; }
 
 /* Celular */
 @media (max-width: 640px) {
-  .shell { place-items: start center; padding: 16px; }
+  .shell { place-items: start center; padding: 16px; padding-top: calc(16px + env(safe-area-inset-top)); }
   .auth-card { padding: 24px 20px; margin-top: 8px; }
-  .topbar { padding: 10px 16px; }
+  .topbar { padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top)); }
   .topbar__name { display: none; }
   .content { padding: 20px 16px calc(88px + env(safe-area-inset-bottom)); }
   .settings__section { padding: 16px; }
@@ -976,7 +979,7 @@ section:first-of-type > .class-group__header { margin-top: 0; }
 .bell__item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 @media (max-width: 640px) {
   .bell { position: static; }
-  .bell__panel { position: fixed; left: 8px; right: 8px; top: 60px; width: auto; }
+  .bell__panel { position: fixed; left: 8px; right: 8px; top: calc(60px + env(safe-area-inset-top)); width: auto; }
 }
 
 /*
@@ -1114,7 +1117,7 @@ li.destaque::after { border-radius: 12px; }
   background-size: 280px 280px;
 }
 [data-theme='dark'] .shell--auth { background-image: url('/pattern-dark.svg'); }
-.shell__theme { position: absolute; top: 16px; right: 16px; }
+.shell__theme { position: absolute; top: calc(16px + env(safe-area-inset-top)); right: 16px; }
 .shell--auth .auth-card { position: relative; }
 
 /* Botão de tema (RN-45): sol, lua e "A" de automático. */
@@ -1158,7 +1161,7 @@ li.destaque::after { border-radius: 12px; }
 .settings-content .settings__section { align-content: start; }
 /* Celular: o cartão de entrada começa abaixo do botão de tema, que não fica coberto. */
 @media (max-width: 640px) {
-  .shell--auth { padding-top: 72px; }
+  .shell--auth { padding-top: calc(72px + env(safe-area-inset-top)); }
 }
 
 /* PC com o assistente fechado: a aba dele fica na borda direita; o painel deixa esse espaço livre. */
@@ -1177,3 +1180,4 @@ li.destaque::after { border-radius: 12px; }
 .recovery-codes code { font-size: 0.95rem; letter-spacing: 0.04em; user-select: all; }
 .recovery-codes__actions { display: flex; gap: 8px; }
 .recovery-codes__actions .button { flex: 1; }
+.install-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }

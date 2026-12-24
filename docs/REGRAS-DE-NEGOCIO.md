@@ -22,6 +22,7 @@ Este documento define as regras do domínio do Pocket Plan. Cada regra tem um id
 | Avisos | RN-72 a RN-72c | Implementada |
 | Segurança da aplicação e das contas | RN-73 a RN-84f | Implementada |
 | Configurações da conta | RN-42 a RN-47a | Implementada |
+| Aplicativo no celular | RN-85 | Implementada |
 | Despesas compartilhadas | RN-58 a RN-65 | *Planejada* ([issue #25](https://github.com/Gusta-071/pocket-plan/issues/25)) |
 | Carteira de investimentos com rendimento | RN-35 a RN-41 | *Adiada* (ver Decisões adiadas) |
 
@@ -297,6 +298,10 @@ Regras para o app ficar acessível pela internet. As de RN-73 a RN-79 valem para
   - O administrador pode excluir o grupo quando todos os saldos estão zerados. A exclusão apaga despesas e acertos do grupo, com confirmação.
   - Ao sair ou ao excluir o grupo, os lançamentos pessoais ligados (RN-64) continuam existindo como lançamentos comuns, sem ligação.
   - Nas despesas antigas do grupo, quem saiu aparece como "Ex-membro".
+
+## Aplicativo no celular
+
+- **RN-85 — App instalável.** O Pocket Plan pode ser instalado na tela de início do celular, como um app (PWA), sem loja: no iPhone, pelo Safari, em Compartilhar → Adicionar à Tela de Início; no Android, pelo menu do Chrome. Instalado, ele abre em tela cheia, sem a barra do navegador, e respeita o entalhe e a barra inferior do iPhone. Os ajustes têm uma seção com esse passo a passo, que reconhece quando o app já está instalado. O app guarda no aparelho só os arquivos da interface, para abrir mais rápido; os dados financeiros nunca ficam guardados por ele e vêm sempre do servidor. O app instalado não compartilha o login com o navegador: a conta é acessada uma vez dentro dele.
 
 ## Assistente com IA
 

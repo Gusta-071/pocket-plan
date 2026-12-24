@@ -37,11 +37,12 @@ export const SETTINGS_SECTIONS = [
     items: [
       { id: 'avisos', label: 'Avisos', icon: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10 21a2 2 0 0 0 4 0" /></> },
       { id: 'aparencia', label: 'Aparência', icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></> },
+      { id: 'instalar', label: 'Instalar no celular', icon: <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M12 7v7M9 11l3 3 3-3M10 18h4" /></> },
     ],
   },
 ];
 
-export type SettingsSection = 'perfil' | 'seguranca' | 'mes' | 'categorias' | 'pagamentos' | 'orcamento' | 'avisos' | 'aparencia';
+export type SettingsSection = 'perfil' | 'seguranca' | 'mes' | 'categorias' | 'pagamentos' | 'orcamento' | 'avisos' | 'aparencia' | 'instalar';
 
 /** Seção a partir do endereço; sem seção (ou desconhecida), abre o perfil. */
 export function settingsSectionOf(path: string): SettingsSection {
@@ -107,6 +108,7 @@ export function SettingsPage({ user, section }: { user: User; section: SettingsS
         {section === 'orcamento' && <WarningSection user={user} />}
         {section === 'avisos' && <NoticesSection user={user} />}
         {section === 'aparencia' && <ThemeSection user={user} />}
+        {section === 'instalar' && <InstallSection />}
       </div>
     </div>
   );
@@ -394,6 +396,38 @@ const THEME_OPTIONS: { value: Theme; label: string }[] = [
 ];
 
 /** RN-45: aplica na hora e salva na conta. */
+/** RN-85: como instalar o app na tela de início do celular. */
+function InstallSection() {
+  const installed = window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  return (
+    <Section
+      title="Instalar no celular"
+      description="O Pocket Plan pode ficar na tela de início como um app: abre em tela cheia, sem a barra do navegador, e não precisa de loja."
+    >
+      {installed ? (
+        <Alert kind="success">Você já está usando o Pocket Plan instalado.</Alert>
+      ) : (
+        <>
+          <h3 className="settings__subtitle">iPhone e iPad</h3>
+          <ol className="install-steps">
+            <li>Abra o Pocket Plan no <strong>Safari</strong>.</li>
+            <li>Toque em <strong>Compartilhar</strong> (o quadrado com a seta para cima).</li>
+            <li>Escolha <strong>Adicionar à Tela de Início</strong> e confirme.</li>
+          </ol>
+          <h3 className="settings__subtitle">Android</h3>
+          <ol className="install-steps">
+            <li>Abra o Pocket Plan no <strong>Chrome</strong>.</li>
+            <li>Toque no menu (os três pontos) e escolha <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</li>
+          </ol>
+          <p className="muted small">
+            No app instalado, você entra uma vez com a sua conta: ele não compartilha o login com o navegador.
+          </p>
+        </>
+      )}
+    </Section>
+  );
+}
+
 function ThemeSection(_props: { user: User }) {
   const saveUser = useSaveUser();
   const [error, setError] = useState<string | null>(null);

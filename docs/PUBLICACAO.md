@@ -78,7 +78,11 @@ Faça estas conferências logo depois de publicar:
    Depois, em **Logs**, procure a linha `INVALID_CREDENTIALS`. O `ip` dela precisa ser o seu IP verdadeiro, e não `1.2.3.4`. Se aparecer `1.2.3.4`, me avise antes de continuar usando o app, porque o limite por IP estaria vulnerável.
 7. **Verificação em duas etapas:** em Ajustes → Senha e segurança, ative com o seu celular, saia e entre de novo com o código.
 
-## 6. Backup
+## 6. Instalar no celular
+
+Com o app publicado, abra o endereço no **Safari** do iPhone, toque em **Compartilhar → Adicionar à Tela de Início** e entre com a sua conta no app instalado. No Android, use o menu do Chrome → **Instalar app**. O passo a passo também está no app, em Ajustes → Instalar no celular.
+
+## 7. Backup
 
 O Neon guarda o histórico do banco e permite restaurá-lo a um momento anterior. A janela de restauração do plano gratuito é curta, então confira o prazo atual no painel do Neon. Para ter uma cópia sua, com o Docker aberto, rode:
 
@@ -88,7 +92,7 @@ docker run --rm postgres:17-alpine pg_dump "COLE-AQUI-A-DATABASE_URL_UNPOOLED" >
 
 Guarde o arquivo num lugar seguro: ele contém todos os seus dados financeiros.
 
-## 7. Depois de publicado
+## 8. Depois de publicado
 
 - **Atualizações:** cada push na `main` publica o app de novo, e as migrations novas são aplicadas no build.
 - **Prévias:** cada pull request ganha um endereço de prévia. Nas prévias, as migrations **não** rodam, para que um pull request não altere o banco de produção.
