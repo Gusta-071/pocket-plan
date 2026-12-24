@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { PeriodNaming } from '../../../../shared/period.js';
+import { registrationAllowlist } from '../../lib/config.js';
 import { generateToken, hashPassword, hashToken, spendPasswordCheckTime, verifyPassword } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { sendMail } from '../../lib/mailer.js';
@@ -110,8 +111,14 @@ async function sendVerificationEmail(user: UserRow, appUrl: string): Promise<voi
   });
 }
 
-/** RN-05, RN-06, RN-07, RN-08b, RN-09, RN-09f. */
+/** RN-05, RN-06, RN-07, RN-08b, RN-09, RN-09f, RN-77. */
 export async function register(input: z.infer<typeof registerSchema>, appUrl: string) {
+  // RN-77: com a lista de convidados configurada, só esses e-mails criam conta.
+  const allowlist = registrationAllowlist();
+  if (allowlist && !allowlist.has(input.email)) {
+    throw new AppError(403, 'REGISTRATION_CLOSED', 'O cadastro está restrito a convidados.');
+  }
+
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) throw new AppError(409, 'EMAIL_IN_USE', 'Este e-mail já está em uso.');
 

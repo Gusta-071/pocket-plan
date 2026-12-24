@@ -1,32 +1,40 @@
 import type { Request, RequestHandler, Response } from 'express';
+import { isProduction } from '../../lib/config.js';
 import { AppError } from '../../lib/errors.js';
 import { findUserBySession, SESSION_DURATION_MS, type PublicUser } from './auth.service.js';
 
-export const SESSION_COOKIE = 'pp_session';
+/**
+ * Nome do cookie da sessão. Em produção, o prefixo `__Host-` obriga o navegador a aceitá-lo só
+ * por HTTPS, do próprio endereço do app e sem subdomínios (RN-76). Em desenvolvimento, sem HTTPS,
+ * o navegador recusaria esse prefixo.
+ */
+export const sessionCookieName = (): string => (isProduction() ? '__Host-pp_session' : 'pp_session');
 
 export function readSessionToken(req: Request): string | undefined {
   const header = req.headers.cookie;
   if (!header) return undefined;
   for (const part of header.split(';')) {
     const [name, ...value] = part.trim().split('=');
-    if (name === SESSION_COOKIE) return decodeURIComponent(value.join('='));
+    if (name === sessionCookieName()) return decodeURIComponent(value.join('='));
   }
   return undefined;
 }
 
-const cookieOptions = {
-  httpOnly: true,
-  sameSite: 'lax',
-  secure: process.env.NODE_ENV === 'production',
-  path: '/',
-} as const;
+/** RN-76: inacessível a scripts, não vai em requisições de outros sites e, em produção, só por HTTPS. */
+const cookieOptions = () =>
+  ({
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProduction(),
+    path: '/',
+  }) as const;
 
 export function setSessionCookie(res: Response, token: string): void {
-  res.cookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: SESSION_DURATION_MS });
+  res.cookie(sessionCookieName(), token, { ...cookieOptions(), maxAge: SESSION_DURATION_MS });
 }
 
 export function clearSessionCookie(res: Response): void {
-  res.clearCookie(SESSION_COOKIE, cookieOptions);
+  res.clearCookie(sessionCookieName(), cookieOptions());
 }
 
 /**

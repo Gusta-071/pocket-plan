@@ -20,6 +20,7 @@ Este documento define as regras do domínio do Pocket Plan. Cada regra tem um id
 | Cartões de crédito: faturas, limite e parcelamento | RN-51 a RN-57 | Implementada |
 | Assistente com IA | RN-66 | Implementada (depende do Ollama na máquina) |
 | Avisos | RN-72 a RN-72c | Implementada |
+| Segurança da aplicação | RN-73 a RN-79 | Implementada |
 | Configurações da conta | RN-42 a RN-47a | Implementada |
 | Despesas compartilhadas | RN-58 a RN-65 | *Planejada* ([issue #25](https://github.com/Gusta-071/pocket-plan/issues/25)) |
 | Carteira de investimentos com rendimento | RN-35 a RN-41 | *Adiada* (ver Decisões adiadas) |
@@ -229,6 +230,33 @@ As regras citam umas às outras pelo identificador; os comentários do código e
   - **RN-72a — Lido.** Um aviso passa a **lido** quando o usuário clica nele. O contador do sino mostra só os não lidos; os lidos continuam na lista, apagados. Se a situação **piorar** — mais contas atrasadas ou a vencer, um orçamento ou cartão que passa de atenção para estourado —, o aviso volta a ser não lido.
   - **RN-72b — Dispensar.** O usuário pode dispensar um aviso: ele sai do sino pelo número de dias escolhido nas configurações (1, 3, 7, 15 ou 30 dias; padrão 3). Passado esse tempo, se a situação continuar, o aviso volta; se piorar antes, volta na hora. As configurações listam os avisos dispensados que ainda valem, com a data em que voltam e a opção de mostrá-los de novo.
   - **RN-72c — Destaque.** Ao clicar num aviso, o app abre a tela onde ele se resolve, rola até o item e o destaca por alguns segundos (com animação, exceto para quem desativou animações no sistema).
+
+## Segurança da aplicação
+
+Regras para o app ficar acessível pela internet. Valem para todas as rotas da API, além das regras de conta (RN-05 a RN-09i) e do isolamento de dados (RN-04).
+
+- **RN-73 — Cabeçalhos de segurança.** Toda resposta da API sai com cabeçalhos que impedem o navegador de usá-la de forma indevida: não pode ser aberta dentro de outro site, não executa nada (política de conteúdo que bloqueia tudo), não tem o tipo adivinhado pelo navegador, não envia o endereço de origem a outros sites e não fica guardada em cache, porque contém dados financeiros. Em produção, o navegador também é instruído a usar sempre HTTPS (HSTS, por 2 anos).
+- **RN-74 — Requisições de outros sites.** Requisições que alteram dados (tudo que não é consulta) só são aceitas quando partem do próprio app. O servidor confere o cabeçalho `Sec-Fetch-Site`, que o navegador preenche sozinho, e, na falta dele, a origem (`Origin`), que precisa ser o endereço do app (`APP_URL`). Uma requisição vinda de outro site é recusada (`CROSS_SITE_REQUEST`), mesmo que o navegador envie junto o cookie da sessão. Clientes que não são navegadores não enviam esses cabeçalhos e não carregam o cookie de ninguém, por isso não são afetados.
+- **RN-75 — Limite de requisições por endereço.** Além dos limites por e-mail (RN-08c, RN-09c, RN-09h), cada endereço de rede (IP) tem um limite de requisições, para impedir que alguém teste muitos e-mails, crie contas em massa ou sobrecarregue o servidor:
+
+  | O quê | Limite por IP |
+  | --- | --- |
+  | Qualquer rota da API | 300 por minuto |
+  | Login | 30 a cada 15 minutos |
+  | Cadastro | 5 por hora |
+  | Pedidos de e-mail (recuperação de senha e reenvio da confirmação) | 10 por hora |
+  | Uso de códigos recebidos por e-mail (confirmar e-mail e redefinir senha) | 20 a cada 15 minutos |
+
+  Ao passar do limite, a requisição é recusada (`TOO_MANY_REQUESTS`) com o tempo de espera no cabeçalho `Retry-After`. Os contadores ficam no banco, porque o servidor pode rodar em várias instâncias que não compartilham memória. Atrás de um proxy (como o da hospedagem), o IP é lido do cabeçalho que o proxy preenche, e só quando isso está configurado (`TRUST_PROXY`); sem essa configuração, o cabeçalho é ignorado, para que ninguém escolha o próprio IP.
+- **RN-76 — Cookie da sessão.** O cookie da sessão (RN-08) não é acessível por scripts da página (`HttpOnly`), não é enviado em navegação iniciada por outros sites, exceto ao abrir um link (`SameSite=Lax`), e, em produção, só trafega por HTTPS (`Secure`) e usa o prefixo `__Host-`, que obriga o navegador a só aceitá-lo do próprio endereço do app, sem subdomínios.
+- **RN-77 — Cadastro restrito.** O app pode ser fechado a convidados: com a lista de e-mails permitidos configurada (`REGISTRATION_ALLOWLIST`, separados por vírgula), só esses e-mails conseguem criar conta; os demais recebem "O cadastro está restrito a convidados" (`REGISTRATION_CLOSED`). A comparação usa o e-mail normalizado (RN-06). Contas que já existem continuam entrando normalmente, mesmo se o e-mail sair da lista. Sem a lista, o cadastro é aberto, o que em produção só é permitido de forma explícita (RN-78).
+- **RN-78 — Configuração obrigatória em produção.** Em produção, o servidor se recusa a iniciar, listando o que falta, se:
+  - o endereço do app (`APP_URL`) não usa HTTPS;
+  - o banco de produção (`DATABASE_URL`) não está configurado;
+  - o envio de e-mail não está configurado (`SMTP_HOST`), porque os links de confirmação e de recuperação apareceriam nos registros do servidor (RN-09e);
+  - o cadastro não está restrito (RN-77) nem declarado aberto (`REGISTRATION_OPEN=true`);
+  - o limite de requisições (RN-75) está desligado.
+- **RN-79 — Registro de eventos de segurança.** O servidor registra, em uma linha por evento: login com sucesso e com erro, bloqueios por limite de tentativas ou de requisições, requisições recusadas por virem de outro site e cadastros recusados pela lista de convidados. Cada registro tem a data, o tipo do evento e o IP, e o e-mail aparece mascarado (`a***@example.com`). Senhas, códigos e cookies nunca são registrados.
 
 ## Despesas compartilhadas *(planejada)*
 

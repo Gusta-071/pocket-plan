@@ -94,6 +94,19 @@ model AuthAttempt {
   @@index([kind, email, createdAt])
 }
 
+/// Contador de requisições por IP numa janela de tempo fixa (RN-75).
+/// Fica no banco porque o servidor pode rodar em várias instâncias sem memória compartilhada.
+model RateLimitBucket {
+  /// Regra e IP, por exemplo `login:203.0.113.7`.
+  key         String
+  /// Início da janela (múltiplo da duração da janela).
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+}
+
 /// Categoria de receita ou despesa, de um único nível (RN-14 a RN-18a).
 model Category {
   id           Int      @id @default(autoincrement())

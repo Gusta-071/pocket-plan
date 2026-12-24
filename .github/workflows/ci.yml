@@ -26,6 +26,11 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      # Falhas conhecidas nas dependências usadas em produção. O nível "critical" é provisório:
+      # as falhas "high" restantes estão no Prisma CLI (ferramenta de migrations) e só saem com o Prisma 8.
+      - name: Auditar dependências
+        run: npm audit --omit=dev --audit-level=critical
+
       - name: Gerar o cliente do Prisma
         run: npm run db:generate
 

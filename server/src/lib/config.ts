@@ -1,0 +1,59 @@
+/**
+ * Configuração vinda do ambiente. É lida a cada chamada, e não na carga do módulo,
+ * para que os testes possam alterá-la.
+ */
+
+export const isProduction = (): boolean => process.env.NODE_ENV === 'production';
+
+/** Endereço da interface: usado nos links dos e-mails e na conferência da origem (RN-74). */
+export const appUrl = (): string => process.env.APP_URL ?? 'http://localhost:5173';
+
+/** O limite de requisições (RN-75) só é desligado de propósito, como nos testes. */
+export const rateLimitEnabled = (): boolean => process.env.RATE_LIMIT !== 'off';
+
+/** Lista de e-mails que podem criar conta (RN-77), normalizados como em RN-06. Vazia ou ausente: `null`. */
+export function parseAllowlist(value: string | undefined): Set<string> | null {
+  const emails = (value ?? '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.length > 0);
+  return emails.length > 0 ? new Set(emails) : null;
+}
+
+export const registrationAllowlist = (): Set<string> | null => parseAllowlist(process.env.REGISTRATION_ALLOWLIST);
+
+/**
+ * Valor da opção `trust proxy` do Express (RN-75). Sem configuração, nenhum proxy é confiável
+ * e o cabeçalho X-Forwarded-For é ignorado, para que ninguém escolha o próprio IP.
+ * Aceita `true`, um número de proxies à frente (ex.: `1`) ou uma lista de endereços.
+ */
+export function trustProxySetting(value: string | undefined = process.env.TRUST_PROXY): boolean | number | string {
+  const trimmed = (value ?? '').trim();
+  if (trimmed === '' || trimmed === 'false') return false;
+  if (trimmed === 'true') return true;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  return trimmed;
+}
+
+/** O que impede o servidor de iniciar em produção (RN-78). Lista vazia: pode iniciar. */
+export function productionConfigProblems(env: Record<string, string | undefined>): string[] {
+  const problems: string[] = [];
+
+  let url: URL | null = null;
+  try {
+    url = new URL(env.APP_URL ?? '');
+  } catch {
+    url = null;
+  }
+  if (url?.protocol !== 'https:') problems.push('APP_URL precisa ser o endereço do app com https://.');
+  if (!env.DATABASE_URL) problems.push('DATABASE_URL precisa apontar para o banco de produção.');
+  if (!env.SMTP_HOST) {
+    problems.push('SMTP_HOST precisa estar configurado: sem ele, os links dos e-mails iriam para os registros do servidor.');
+  }
+  if (!parseAllowlist(env.REGISTRATION_ALLOWLIST) && env.REGISTRATION_OPEN !== 'true') {
+    problems.push('Restrinja o cadastro com REGISTRATION_ALLOWLIST ou declare REGISTRATION_OPEN=true.');
+  }
+  if (env.RATE_LIMIT === 'off') problems.push('RATE_LIMIT=off não é permitido em produção.');
+
+  return problems;
+}
