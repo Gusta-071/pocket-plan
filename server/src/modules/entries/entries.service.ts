@@ -205,19 +205,20 @@ export async function createEntry(userId: number, input: CreateInput) {
   const dates = installmentDates(input.date, installments.count);
   const created = await prisma.$transaction(async (tx) => {
     const group = await tx.installment.create({ data: { userId, count: installments.count } });
-    const entries = [];
-    for (let i = 0; i < installments.count; i++) {
-      const date = dates[i]!;
-      // A primeira parcela segue o check do formulário; as seguintes, a sugestão pela data. No cartão, a fatura (RN-54).
-      const paid = payment.cardId !== null ? false : i === 0 ? (input.paid ?? suggestedPaid(date, todayValue)) : suggestedPaid(date, todayValue);
-      entries.push(
-        await tx.entry.create({
-          data: { ...base, amountCents: amounts[i]!, date, payDate: payDateFor(date, payment.card), paid, installmentId: group.id, installmentNumber: i + 1 },
-          include: withInstallment,
-        }),
-      );
-    }
-    return entries;
+    // Todas as parcelas num único comando: são até 480, e uma ida ao banco por parcela estouraria a transação.
+    await tx.entry.createMany({
+      data: dates.map((date, i) => ({
+        ...base,
+        amountCents: amounts[i]!,
+        date,
+        payDate: payDateFor(date, payment.card),
+        // A primeira parcela segue o check do formulário; as seguintes, a sugestão pela data. No cartão, a fatura (RN-54).
+        paid: payment.cardId !== null ? false : i === 0 ? (input.paid ?? suggestedPaid(date, todayValue)) : suggestedPaid(date, todayValue),
+        installmentId: group.id,
+        installmentNumber: i + 1,
+      })),
+    });
+    return tx.entry.findMany({ where: { installmentId: group.id }, orderBy: { installmentNumber: 'asc' }, include: withInstallment });
   });
   const publicEntries = created.map((e) => toPublicEntry(e, todayValue));
   return { entry: publicEntries[0]!, entries: publicEntries };

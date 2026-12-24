@@ -1,0 +1,24 @@
+# PostgreSQL para desenvolvimento e testes. Suba com: docker compose up -d
+# Só aceita conexões desta máquina (127.0.0.1): ninguém da rede alcança o banco.
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pocket
+      POSTGRES_PASSWORD: pocket
+      POSTGRES_DB: pocket_plan
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pocket-plan-db:/var/lib/postgresql/data
+      # Na primeira vez, cria também o banco dos testes.
+      - ./scripts/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pocket -d pocket_plan"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pocket-plan-db:

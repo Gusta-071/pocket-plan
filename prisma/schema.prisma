@@ -5,7 +5,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // Modelos do domínio, seguindo docs/REGRAS-DE-NEGOCIO.md.

@@ -27,18 +27,19 @@ O que ficou para depois está em [Decisões adiadas](docs/REGRAS-DE-NEGOCIO.md#d
 
 ## Como rodar
 
-Pré-requisito: Node.js 22 ou superior.
+Pré-requisitos: Node.js 22 ou superior e o [Docker Desktop](https://www.docker.com/products/docker-desktop/) aberto, que roda o PostgreSQL.
 
 ```sh
 npm install
 cp .env.example .env      # no Windows: copy .env.example .env
+npm run db:up             # sobe o PostgreSQL no Docker (docker-compose.yml)
 npm run db:generate       # gera o cliente do Prisma
-npm run db:deploy         # cria o banco SQLite e aplica as migrations
+npm run db:deploy         # aplica as migrations no banco
 npm run db:seed           # opcional: cria a conta de demonstração
 npm run dev
 ```
 
-Abra http://localhost:5173. A API roda em http://localhost:3333, e o Vite encaminha as chamadas `/api` para ela.
+Abra http://localhost:5173. O banco fica em `127.0.0.1:5433`, aceitando só conexões desta máquina; `npm run db:down` para o container, e os dados continuam guardados no volume do Docker. A API roda em http://localhost:3333, e o Vite encaminha as chamadas `/api` para ela.
 
 - **Conta de demonstração:** depois do `db:seed`, entre com **demo@pocket-plan.local** / **demo1234**. Ela tem 8 meses de lançamentos, dois cartões com faturas, dois parcelamentos, limites de orçamento, metas e algumas contas atrasadas. Rodar o `db:seed` de novo recria a conta do zero.
 - **E-mail:** sem `SMTP_HOST` no `.env`, os e-mails (confirmação de conta e redefinição de senha) não são enviados: o link aparece no console da API.
@@ -55,7 +56,7 @@ npm run verify    # tipos da API e da interface + testes (o mesmo que o CI roda)
 São 347 testes automatizados, em dois níveis:
 
 - **Unidade, sem banco:** as regras mais delicadas ficam em funções puras — fatura e parcelas ([shared/invoice.ts](shared/invoice.ts)), período financeiro ([shared/period.ts](shared/period.ts)), orçamento ([budgets.core.ts](server/src/modules/budgets/budgets.core.ts)) e contas do mês ([bills.core.ts](server/src/modules/bills/bills.core.ts)). Os testes delas cobrem as fronteiras: compra no próprio dia do fechamento, meses curtos, virada de ano, alerta em exatamente 80%, divisão de centavos.
-- **API, com banco:** chamadas HTTP reais (Supertest) contra a aplicação, num banco SQLite próprio (`data/test.db`), recriado a cada execução — não mexe nos seus dados. Cobrem as regras de ponta a ponta, o isolamento entre usuários (RN-04) e as validações.
+- **API, com banco:** chamadas HTTP reais (Supertest) contra a aplicação, num banco PostgreSQL próprio (`pocket_plan_test`, no mesmo container), recriado a cada execução — não mexe nos seus dados. Cobrem as regras de ponta a ponta, o isolamento entre usuários (RN-04) e as validações.
 
 Os nomes dos testes citam as regras (ex.: `trocar a classe da categoria muda os totais, inclusive de períodos passados (RN-17)`).
 
@@ -65,7 +66,7 @@ Os nomes dos testes citam as regras (ex.: `trocar a classe da categoria muda os 
  Navegador (React)                 API (Express)                                Banco
  ─────────────────                 ─────────────                                ─────
  páginas e componentes  ── HTTP ─▶  rotas      valida a entrada (Zod)
-                         /api       serviços   busca e grava ──────────────▶  SQLite
+                         /api       serviços   busca e grava ──────────────▶  PostgreSQL
                                     núcleo     regras puras (*.core.ts)         (Prisma)
         ▲                              ▲
         └──────── shared/ ─────────────┘   regras usadas dos dois lados (período, fatura)
@@ -109,6 +110,8 @@ docs/                   Regras de negócio
 | `npm test` | Executa os testes |
 | `npm run typecheck` | Verifica os tipos da API e da interface |
 | `npm run verify` | Tipos + testes (rodar antes de abrir PR) |
+| `npm run db:up` | Sobe o PostgreSQL no Docker (e espera ele ficar pronto) |
+| `npm run db:down` | Para o container do PostgreSQL, mantendo os dados |
 | `npm run db:generate` | Gera o cliente do Prisma |
 | `npm run db:migrate` | Cria e aplica uma migration em desenvolvimento |
 | `npm run db:deploy` | Aplica as migrations existentes no banco |
