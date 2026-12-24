@@ -54,6 +54,10 @@ export function productionConfigProblems(env: Record<string, string | undefined>
     problems.push('Restrinja o cadastro com REGISTRATION_ALLOWLIST ou declare REGISTRATION_OPEN=true.');
   }
   if (env.RATE_LIMIT === 'off') problems.push('RATE_LIMIT=off não é permitido em produção.');
+  if (env.BREACHED_PASSWORD_CHECK === 'off') problems.push('BREACHED_PASSWORD_CHECK=off não é permitido em produção.');
+  if (!env.ENCRYPTION_KEY || Buffer.from(env.ENCRYPTION_KEY, 'base64').length !== 32) {
+    problems.push('ENCRYPTION_KEY precisa ser uma chave de 32 bytes em base64 (gere com: openssl rand -base64 32).');
+  }
 
   return problems;
 }

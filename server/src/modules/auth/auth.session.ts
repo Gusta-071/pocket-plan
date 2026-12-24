@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express';
 import { isProduction } from '../../lib/config.js';
+import { describeDevice } from '../../lib/device.js';
 import { AppError } from '../../lib/errors.js';
 import { findUserBySession, SESSION_DURATION_MS, type PublicUser } from './auth.service.js';
 
@@ -10,14 +11,29 @@ import { findUserBySession, SESSION_DURATION_MS, type PublicUser } from './auth.
  */
 export const sessionCookieName = (): string => (isProduction() ? '__Host-pp_session' : 'pp_session');
 
-export function readSessionToken(req: Request): string | undefined {
+/** Cookie que reconhece o aparelho (RN-82), com as mesmas proteções do da sessão. */
+export const deviceCookieName = (): string => (isProduction() ? '__Host-pp_device' : 'pp_device');
+const DEVICE_COOKIE_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
+
+function readCookie(req: Request, cookieName: string): string | undefined {
   const header = req.headers.cookie;
   if (!header) return undefined;
   for (const part of header.split(';')) {
     const [name, ...value] = part.trim().split('=');
-    if (name === sessionCookieName()) return decodeURIComponent(value.join('='));
+    if (name === cookieName) return decodeURIComponent(value.join('='));
   }
   return undefined;
+}
+
+export function readSessionToken(req: Request): string | undefined {
+  return readCookie(req, sessionCookieName());
+}
+
+/** Quem está entrando: a descrição do aparelho (RN-81) e o cookie dele, se já tiver (RN-82). */
+export type ClientInfo = { device: string; deviceToken: string | undefined };
+
+export function clientInfo(req: Request): ClientInfo {
+  return { device: describeDevice(req.get('user-agent')), deviceToken: readCookie(req, deviceCookieName()) };
 }
 
 /** RN-76: inacessível a scripts, não vai em requisições de outros sites e, em produção, só por HTTPS. */
@@ -35,6 +51,10 @@ export function setSessionCookie(res: Response, token: string): void {
 
 export function clearSessionCookie(res: Response): void {
   res.clearCookie(sessionCookieName(), cookieOptions());
+}
+
+export function setDeviceCookie(res: Response, token: string): void {
+  res.cookie(deviceCookieName(), token, { ...cookieOptions(), maxAge: DEVICE_COOKIE_DURATION_MS });
 }
 
 /**

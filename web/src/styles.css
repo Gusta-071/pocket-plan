@@ -1165,3 +1165,15 @@ li.destaque::after { border-radius: 12px; }
 @media (min-width: 1280px) {
   html:not([data-assistant='open']) .content:has(.home) { padding-right: 64px; }
 }
+
+/* Verificação em duas etapas (RN-84) e aparelhos conectados (RN-81) */
+.two-factor__status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+.two-factor__qr { justify-self: center; width: min(220px, 70vw); line-height: 0; border-radius: 8px; overflow: hidden; }
+.two-factor__qr svg { width: 100%; height: auto; display: block; }
+.two-factor__open { text-align: center; text-decoration: none; }
+.two-factor__key summary { cursor: pointer; color: var(--color-primary); }
+.two-factor__secret { display: block; margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: var(--color-bg); font-size: 0.95rem; letter-spacing: 0.04em; word-break: break-all; user-select: all; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin: 0; padding: 12px 12px 12px 36px; border-radius: 8px; background: var(--color-bg); }
+.recovery-codes code { font-size: 0.95rem; letter-spacing: 0.04em; user-select: all; }
+.recovery-codes__actions { display: flex; gap: 8px; }
+.recovery-codes__actions .button { flex: 1; }

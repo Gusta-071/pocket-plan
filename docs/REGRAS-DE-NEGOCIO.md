@@ -20,7 +20,7 @@ Este documento define as regras do domínio do Pocket Plan. Cada regra tem um id
 | Cartões de crédito: faturas, limite e parcelamento | RN-51 a RN-57 | Implementada |
 | Assistente com IA | RN-66 | Implementada (depende do Ollama na máquina) |
 | Avisos | RN-72 a RN-72c | Implementada |
-| Segurança da aplicação | RN-73 a RN-79 | Implementada |
+| Segurança da aplicação e das contas | RN-73 a RN-84f | Implementada |
 | Configurações da conta | RN-42 a RN-47a | Implementada |
 | Despesas compartilhadas | RN-58 a RN-65 | *Planejada* ([issue #25](https://github.com/Gusta-071/pocket-plan/issues/25)) |
 | Carteira de investimentos com rendimento | RN-35 a RN-41 | *Adiada* (ver Decisões adiadas) |
@@ -231,9 +231,9 @@ As regras citam umas às outras pelo identificador; os comentários do código e
   - **RN-72b — Dispensar.** O usuário pode dispensar um aviso: ele sai do sino pelo número de dias escolhido nas configurações (1, 3, 7, 15 ou 30 dias; padrão 3). Passado esse tempo, se a situação continuar, o aviso volta; se piorar antes, volta na hora. As configurações listam os avisos dispensados que ainda valem, com a data em que voltam e a opção de mostrá-los de novo.
   - **RN-72c — Destaque.** Ao clicar num aviso, o app abre a tela onde ele se resolve, rola até o item e o destaca por alguns segundos (com animação, exceto para quem desativou animações no sistema).
 
-## Segurança da aplicação
+## Segurança da aplicação e das contas
 
-Regras para o app ficar acessível pela internet. Valem para todas as rotas da API, além das regras de conta (RN-05 a RN-09i) e do isolamento de dados (RN-04).
+Regras para o app ficar acessível pela internet. As de RN-73 a RN-79 valem para todas as rotas da API; as de RN-80 a RN-84f protegem as contas. Todas se somam às regras de conta (RN-05 a RN-09i) e ao isolamento de dados (RN-04).
 
 - **RN-73 — Cabeçalhos de segurança.** Toda resposta da API sai com cabeçalhos que impedem o navegador de usá-la de forma indevida: não pode ser aberta dentro de outro site, não executa nada (política de conteúdo que bloqueia tudo), não tem o tipo adivinhado pelo navegador, não envia o endereço de origem a outros sites e não fica guardada em cache, porque contém dados financeiros. Em produção, o navegador também é instruído a usar sempre HTTPS (HSTS, por 2 anos).
 - **RN-74 — Requisições de outros sites.** Requisições que alteram dados (tudo que não é consulta) só são aceitas quando partem do próprio app. O servidor confere o cabeçalho `Sec-Fetch-Site`, que o navegador preenche sozinho, e, na falta dele, a origem (`Origin`), que precisa ser o endereço do app (`APP_URL`). Uma requisição vinda de outro site é recusada (`CROSS_SITE_REQUEST`), mesmo que o navegador envie junto o cookie da sessão. Clientes que não são navegadores não enviam esses cabeçalhos e não carregam o cookie de ninguém, por isso não são afetados.
@@ -245,7 +245,7 @@ Regras para o app ficar acessível pela internet. Valem para todas as rotas da A
   | Login | 30 a cada 15 minutos |
   | Cadastro | 5 por hora |
   | Pedidos de e-mail (recuperação de senha e reenvio da confirmação) | 10 por hora |
-  | Uso de códigos recebidos por e-mail (confirmar e-mail e redefinir senha) | 20 a cada 15 minutos |
+  | Uso de códigos (confirmar e-mail, redefinir senha e código da verificação em duas etapas) | 20 a cada 15 minutos |
 
   Ao passar do limite, a requisição é recusada (`TOO_MANY_REQUESTS`) com o tempo de espera no cabeçalho `Retry-After`. Os contadores ficam no banco, porque o servidor pode rodar em várias instâncias que não compartilham memória. Atrás de um proxy (como o da hospedagem), o IP é lido do cabeçalho que o proxy preenche, e só quando isso está configurado (`TRUST_PROXY`); sem essa configuração, o cabeçalho é ignorado, para que ninguém escolha o próprio IP.
 - **RN-76 — Cookie da sessão.** O cookie da sessão (RN-08) não é acessível por scripts da página (`HttpOnly`), não é enviado em navegação iniciada por outros sites, exceto ao abrir um link (`SameSite=Lax`), e, em produção, só trafega por HTTPS (`Secure`) e usa o prefixo `__Host-`, que obriga o navegador a só aceitá-lo do próprio endereço do app, sem subdomínios.
@@ -255,8 +255,20 @@ Regras para o app ficar acessível pela internet. Valem para todas as rotas da A
   - o banco de produção (`DATABASE_URL`) não está configurado;
   - o envio de e-mail não está configurado (`SMTP_HOST`), porque os links de confirmação e de recuperação apareceriam nos registros do servidor (RN-09e);
   - o cadastro não está restrito (RN-77) nem declarado aberto (`REGISTRATION_OPEN=true`);
-  - o limite de requisições (RN-75) está desligado.
-- **RN-79 — Registro de eventos de segurança.** O servidor registra, em uma linha por evento: login com sucesso e com erro, bloqueios por limite de tentativas ou de requisições, requisições recusadas por virem de outro site e cadastros recusados pela lista de convidados. Cada registro tem a data, o tipo do evento e o IP, e o e-mail aparece mascarado (`a***@example.com`). Senhas, códigos e cookies nunca são registrados.
+  - o limite de requisições (RN-75) ou a consulta de senhas vazadas (RN-80) está desligada;
+  - a chave de criptografia (`ENCRYPTION_KEY`, 32 bytes em base64) não está configurada, porque ela protege as chaves da verificação em duas etapas (RN-84a).
+- **RN-79 — Registro de eventos de segurança.** O servidor registra, em uma linha por evento: login com sucesso e com erro, códigos da verificação em duas etapas errados, ativação e desativação dela, bloqueios por limite de tentativas ou de requisições, requisições recusadas por virem de outro site e cadastros recusados pela lista de convidados. Cada registro tem a data, o tipo do evento e o IP, e o e-mail aparece mascarado (`a***@example.com`). Senhas, códigos e cookies nunca são registrados.
+- **RN-80 — Senhas vazadas.** No cadastro (RN-05), na redefinição (RN-09d) e na troca de senha (RN-43), a senha nova é recusada se já apareceu em vazamentos de dados conhecidos: "Esta senha já apareceu em vazamentos de dados. Escolha outra." (`PASSWORD_BREACHED`). A consulta é feita ao serviço Pwned Passwords sem revelar a senha: só os 5 primeiros caracteres do hash SHA-1 dela saem do servidor, e a comparação com a lista devolvida é feita no próprio servidor. Se o serviço não responder em 3 segundos, a senha é aceita, para que uma falha dele não impeça ninguém de usar o app. A regra vale só para senhas novas: quem já tem uma senha vazada continua entrando.
+- **RN-81 — Sessões ativas.** Cada sessão (RN-08) guarda a descrição do aparelho, tirada do navegador (por exemplo, "Safari no iPhone"), a data em que começou e a do último uso, atualizada no máximo a cada 5 minutos. Nos ajustes, o usuário vê as sessões ativas, da usada mais recentemente para a mais antiga, com a atual marcada como "Este aparelho", e pode encerrar qualquer uma das outras. Sair de todos os aparelhos (RN-46) continua disponível.
+- **RN-82 — Aviso de acesso por aparelho novo.** O aparelho é reconhecido por um cookie próprio, aleatório, que dura 1 ano, com as mesmas proteções do cookie da sessão (RN-76). O servidor guarda só o hash dele, por conta. Ao entrar por um aparelho que a conta ainda não conhece, o usuário recebe um e-mail com o aparelho e a data e a hora do acesso, orientando a trocar a senha e sair de todos os aparelhos se não foi ele. O aparelho em que a conta foi criada já nasce conhecido.
+- **RN-83 — Aviso de mudanças na segurança.** O usuário recebe um e-mail quando a senha é trocada (RN-43) ou redefinida (RN-09d), quando a verificação em duas etapas é ativada ou desativada e quando novos códigos de recuperação são gerados (RN-84). Os e-mails nunca contêm a senha nem códigos.
+- **RN-84 — Verificação em duas etapas.** O usuário pode proteger a conta com um código de 6 dígitos gerado por um app autenticador (Google Authenticator, Microsoft Authenticator, Senhas do iPhone e outros), além da senha.
+  - **RN-84a — Ativação.** Nos ajustes, o usuário confirma a senha atual e recebe a chave do autenticador: um QR code, a chave em texto e um link que abre o app autenticador no próprio celular. A ativação só é concluída quando ele digita um código válido gerado pelo app, o que prova que a chave foi guardada. Ao ativar, as outras sessões da conta são encerradas. A chave é guardada criptografada (AES-256-GCM, com a chave de criptografia do ambiente, `ENCRYPTION_KEY`).
+  - **RN-84b — Código.** O código segue o padrão TOTP (RFC 6238): muda a cada 30 segundos, e são aceitos o código do intervalo atual, o do anterior e o do seguinte, para tolerar relógios um pouco adiantados ou atrasados. Cada código só pode ser usado uma vez.
+  - **RN-84c — Entrada.** Com a verificação ativada, a senha correta não abre a sessão: o app pede o código do autenticador. Essa etapa vale por 5 minutos e aceita até 5 códigos errados; depois disso, é preciso informar a senha de novo. Os códigos errados também contam no limite de tentativas de login do e-mail (RN-08c).
+  - **RN-84d — Códigos de recuperação.** Ao ativar, o usuário recebe 10 códigos de recuperação, mostrados uma única vez, que substituem o código do autenticador se ele perder o celular. Cada código vale uma vez. Só o hash deles é guardado. Os ajustes mostram quantos códigos ainda restam, e o usuário pode gerar um conjunto novo, o que invalida os anteriores.
+  - **RN-84e — Desativação.** Desativar exige a senha atual e um código do autenticador ou de recuperação. O mesmo vale para gerar novos códigos de recuperação.
+  - **RN-84f — Sem atalho.** Redefinir a senha pelo e-mail (RN-09d) não desativa a verificação: para entrar, o código continua sendo pedido. Quem perder o autenticador e os códigos de recuperação perde o acesso à conta. Por isso, o app pede que os códigos sejam guardados num lugar seguro ao ativá-la.
 
 ## Despesas compartilhadas *(planejada)*
 

@@ -28,6 +28,8 @@ const SECURITY_ERROR_CODES = new Set([
   'TOO_MANY_REQUESTS',
   'CROSS_SITE_REQUEST',
   'REGISTRATION_CLOSED',
+  'INVALID_2FA_CODE',
+  'LOGIN_CHALLENGE_EXPIRED',
 ]);
 
 export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {

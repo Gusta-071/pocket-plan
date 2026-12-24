@@ -12,7 +12,7 @@ As regras de negócio estão em [docs/REGRAS-DE-NEGOCIO.md](docs/REGRAS-DE-NEGOC
 
 | Área | O que faz |
 | --- | --- |
-| Conta | Cadastro com confirmação de e-mail, login, recuperação de senha, sair de todos os aparelhos, excluir a conta |
+| Conta | Cadastro com confirmação de e-mail (podendo ser restrito a convidados), login, recuperação de senha, verificação em duas etapas com app autenticador, aparelhos conectados, avisos por e-mail de acesso novo e de mudanças na segurança, excluir a conta |
 | Mês financeiro | O mês pode começar em qualquer dia de 1 a 28 (ex.: dia do salário), com o nome do período configurável |
 | Lançamentos | Receitas e despesas com categoria, forma de pagamento e situação (pago/pendente); duplicar e repetir nos meses seguintes |
 | Categorias | De receita e de despesa; as de despesa têm classe: fixa, variável ou investimento |
@@ -52,7 +52,7 @@ npm test          # só os testes
 npm run verify    # tipos da API e da interface + testes (o mesmo que o CI roda)
 ```
 
-São 314 testes automatizados, em dois níveis:
+São 347 testes automatizados, em dois níveis:
 
 - **Unidade, sem banco:** as regras mais delicadas ficam em funções puras — fatura e parcelas ([shared/invoice.ts](shared/invoice.ts)), período financeiro ([shared/period.ts](shared/period.ts)), orçamento ([budgets.core.ts](server/src/modules/budgets/budgets.core.ts)) e contas do mês ([bills.core.ts](server/src/modules/bills/bills.core.ts)). Os testes delas cobrem as fronteiras: compra no próprio dia do fechamento, meses curtos, virada de ano, alerta em exatamente 80%, divisão de centavos.
 - **API, com banco:** chamadas HTTP reais (Supertest) contra a aplicação, num banco SQLite próprio (`data/test.db`), recriado a cada execução — não mexe nos seus dados. Cobrem as regras de ponta a ponta, o isolamento entre usuários (RN-04) e as validações.
@@ -76,7 +76,7 @@ Os nomes dos testes citam as regras (ex.: `trocar a classe da categoria muda os 
 - **Código compartilhado:** `shared/` é importado pela API e pela interface. Assim, o formulário mostra "entra na fatura que vence em 02/12" com exatamente a mesma conta que o servidor usa para gravar.
 - **Dinheiro em centavos inteiros** (RN-01) e **datas sem horário** como texto `AAAA-MM-DD` (RN-03), no fuso de São Paulo (RN-02).
 - **Erros padronizados:** toda regra violada responde com um código estável (ex.: `CARD_REQUIRED`) e, quando é de um campo, o campo — a interface mostra a mensagem ao lado dele.
-- **Segurança:** senhas com scrypt, sessão em cookie `httpOnly` (com prefixo `__Host-` em produção), códigos de e-mail guardados como hash e de uso único, limite de tentativas por e-mail e de requisições por IP, recusa de requisições vindas de outros sites (CSRF), cabeçalhos de segurança, cadastro restrito a convidados, registro de eventos de segurança, e todo acesso filtrado pelo usuário da sessão (RN-04, RN-73 a RN-79). Em produção, o servidor não inicia com configuração insegura (RN-78). No GitHub, o CI audita as dependências, o CodeQL analisa o código e o Dependabot propõe atualizações.
+- **Segurança:** senhas com scrypt, sessão em cookie `httpOnly` (com prefixo `__Host-` em produção), códigos de e-mail guardados como hash e de uso único, limite de tentativas por e-mail e de requisições por IP, recusa de requisições vindas de outros sites (CSRF), cabeçalhos de segurança, cadastro restrito a convidados, verificação em duas etapas (TOTP, com a chave criptografada em AES-256-GCM e códigos de recuperação), recusa de senhas vazadas (Pwned Passwords, sem a senha sair do servidor), avisos por e-mail, registro de eventos de segurança, e todo acesso filtrado pelo usuário da sessão (RN-04, RN-73 a RN-84f). Em produção, o servidor não inicia com configuração insegura (RN-78). No GitHub, o CI audita as dependências, o CodeQL analisa o código e o Dependabot propõe atualizações.
 - **Interface mobile-first:** cada tela foi desenhada primeiro para ~360 px; no PC, as telas usam a largura em colunas.
 
 ## Estrutura

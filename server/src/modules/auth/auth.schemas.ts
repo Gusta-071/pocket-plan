@@ -41,3 +41,16 @@ export const resetPasswordSchema = z.object({
   token: z.string({ error: 'Link inválido.' }).min(1, { error: 'Link inválido.' }),
   password: newPasswordSchema,
 });
+
+/** Código da verificação em duas etapas: 6 dígitos do autenticador ou um código de recuperação (RN-84b, RN-84d). */
+export const secondFactorCodeSchema = z
+  .string({ error: 'Informe o código.' })
+  .trim()
+  .min(1, { error: 'Informe o código.' })
+  .max(20, { error: 'Código inválido.' });
+
+/** RN-84c: segunda etapa do login. */
+export const loginCodeSchema = z.object({
+  challenge: z.string({ error: 'Entre de novo com sua senha.' }).min(1).max(100),
+  code: secondFactorCodeSchema,
+});

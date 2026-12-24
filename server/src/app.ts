@@ -15,6 +15,7 @@ import { entryRoutes } from './modules/entries/entries.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { notificationRoutes } from './modules/notifications/notifications.routes.js';
 import { paymentMethodRoutes } from './modules/payment-methods/payment-methods.routes.js';
+import { securityRoutes } from './modules/security/security.routes.js';
 import { settingsRoutes } from './modules/settings/settings.routes.js';
 
 export function createApp() {
@@ -41,6 +42,7 @@ export function createApp() {
   app.use('/api/entries', entryRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/payment-methods', paymentMethodRoutes);
+  app.use('/api/security', securityRoutes);
   app.use('/api/settings', settingsRoutes);
 
   app.use('/api', notFoundHandler);

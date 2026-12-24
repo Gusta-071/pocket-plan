@@ -17,12 +17,20 @@ export type User = {
   warningPercent: number;
   /** RN-72b: dias que um aviso dispensado fica fora do sino. */
   noticeSnoozeDays: number;
+  /** RN-84: verificação em duas etapas ativada. */
+  twoFactorEnabled: boolean;
 };
+
+/** Resposta do login: entrou, ou falta o código da verificação em duas etapas (RN-84c). */
+export type LoginOutcome = { twoFactorRequired: true; challenge: string } | null;
 
 type AuthState = {
   /** `undefined` enquanto a sessão está sendo verificada. */
   user: User | null | undefined;
-  login: (email: string, password: string) => Promise<void>;
+  /** Devolve `null` se entrou, ou a etapa do código (RN-84c). */
+  login: (email: string, password: string) => Promise<LoginOutcome>;
+  /** Segunda etapa do login, com o código do autenticador ou de recuperação (RN-84c). */
+  completeLogin: (challenge: string, code: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   /** Busca de novo o usuário da sessão (ex.: depois de confirmar o e-mail). */
@@ -67,8 +75,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const result = await api<{ user: User }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+  const login = useCallback(async (email: string, password: string): Promise<LoginOutcome> => {
+    const result = await api<{ user: User } | { twoFactorRequired: true; challenge: string }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    if ('twoFactorRequired' in result) return result;
+    setUser(result.user);
+    return null;
+  }, []);
+
+  const completeLogin = useCallback(async (challenge: string, code: string) => {
+    const result = await api<{ user: User }>('/auth/login/code', { method: 'POST', body: JSON.stringify({ challenge, code }) });
     setUser(result.user);
   }, []);
 
@@ -85,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, login, register, logout, refresh, setUser }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, login, completeLogin, register, logout, refresh, setUser }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {

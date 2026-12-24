@@ -4,6 +4,7 @@ import { useAuth, type User } from '../auth/AuthContext';
 import { Alert, Field } from '../components/Form';
 import { MoneyInput } from '../components/MoneyInput';
 import { PasswordStrength } from '../components/PasswordStrength';
+import { SessionsSection, TwoFactorSection } from '../components/SecuritySettings';
 import { Sheet } from '../components/Sheet';
 import { api } from '../lib/api';
 import { describeNotice, restoreNotice, type NotificationsResponse } from '../components/NotificationBell';
@@ -90,6 +91,8 @@ export function SettingsPage({ user, section }: { user: User; section: SettingsS
         {section === 'seguranca' && (
           <>
             <PasswordSection />
+            <TwoFactorSection />
+            <SessionsSection />
             <AccountSection />
           </>
         )}
@@ -450,7 +453,7 @@ function PasswordSection() {
   });
 
   return (
-    <Section title="Senha" description="Ao trocar a senha, os outros aparelhos conectados à sua conta são desconectados.">
+    <Section title="Senha" description="Ao trocar a senha, os outros aparelhos conectados à sua conta são desconectados. Senhas que já apareceram em vazamentos de dados não são aceitas.">
       {saved && <Alert kind="success">Senha alterada.</Alert>}
       {save.error && <Alert kind="error">{save.error}</Alert>}
       <form className="form" onSubmit={save.onSubmit} noValidate>

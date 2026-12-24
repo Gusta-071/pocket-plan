@@ -6,6 +6,9 @@ import { prisma } from '../src/lib/prisma.js';
 export async function resetDatabase() {
   await prisma.authAttempt.deleteMany();
   await prisma.rateLimitBucket.deleteMany();
+  await prisma.recoveryCode.deleteMany();
+  await prisma.loginChallenge.deleteMany();
+  await prisma.knownDevice.deleteMany();
   await prisma.passwordResetToken.deleteMany();
   await prisma.emailVerificationToken.deleteMany();
   await prisma.noticeState.deleteMany();

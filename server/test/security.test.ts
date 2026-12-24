@@ -19,9 +19,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function setCookieHeader(response: request.Response): string {
+function setCookieHeader(response: request.Response, name = 'pp_session'): string {
   const cookies = response.headers['set-cookie'] as unknown as string[] | undefined;
-  return cookies?.[0] ?? '';
+  return cookies?.find((cookie) => cookie.replace('__Host-', '').startsWith(`${name}=`)) ?? '';
 }
 
 describe('cabeçalhos de segurança (RN-73)', () => {
@@ -130,7 +130,7 @@ describe('limite de requisições por IP (RN-75)', () => {
     }
     const response = await request(app).post('/api/auth/login').send({ email: 'outro@example.com', password: 'senha1234' });
     expect(response.status).toBe(429);
-  });
+  }, 30_000); // 31 conferências de senha seguidas
 
   it('com proxy confiável configurado, cada IP real tem o seu limite', async () => {
     vi.stubEnv('TRUST_PROXY', '1');
@@ -247,6 +247,7 @@ describe('configuração obrigatória em produção (RN-78)', () => {
     DATABASE_URL: 'postgresql://usuario:senha@banco.example.com/pocket',
     SMTP_HOST: 'smtp.example.com',
     REGISTRATION_ALLOWLIST: 'ana@example.com',
+    ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
   };
 
   it('com tudo configurado, pode iniciar', () => {
@@ -261,10 +262,13 @@ describe('configuração obrigatória em produção (RN-78)', () => {
     expect(productionConfigProblems({ ...complete, SMTP_HOST: '' })[0]).toMatch(/SMTP_HOST/);
     expect(productionConfigProblems({ ...complete, REGISTRATION_ALLOWLIST: undefined })[0]).toMatch(/REGISTRATION_ALLOWLIST/);
     expect(productionConfigProblems({ ...complete, RATE_LIMIT: 'off' })[0]).toMatch(/RATE_LIMIT/);
+    expect(productionConfigProblems({ ...complete, BREACHED_PASSWORD_CHECK: 'off' })[0]).toMatch(/BREACHED_PASSWORD_CHECK/);
+    expect(productionConfigProblems({ ...complete, ENCRYPTION_KEY: undefined })[0]).toMatch(/ENCRYPTION_KEY/);
+    expect(productionConfigProblems({ ...complete, ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })[0]).toMatch(/ENCRYPTION_KEY/);
   });
 
   it('sem nada configurado, lista todos os problemas de uma vez', () => {
-    expect(productionConfigProblems({})).toHaveLength(4);
+    expect(productionConfigProblems({})).toHaveLength(5);
   });
 });
 
