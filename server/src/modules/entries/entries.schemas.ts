@@ -56,7 +56,12 @@ const entryFields = {
   cardId: z.number({ error: 'Escolha o cartão.' }).int().positive().nullish(),
 };
 
-export const entrySchema = z.object({ ...entryFields, installments: installmentsSchema.optional() });
+export const entrySchema = z.object({
+  ...entryFields,
+  installments: installmentsSchema.optional(),
+  // RN-86: código do aparelho, para o reenvio não duplicar.
+  clientId: z.uuid({ error: 'Código do lançamento inválido.' }).optional(),
+});
 
 /**
  * Edição (RN-24). A data máxima de RN-23 é conferida no serviço, porque uma parcela pode estar

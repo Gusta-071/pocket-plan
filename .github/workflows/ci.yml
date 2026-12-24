@@ -15,6 +15,23 @@ jobs:
     name: Tipos, testes e build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Banco dos testes, igual ao do docker-compose.yml.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pocket
+          POSTGRES_PASSWORD: pocket
+          POSTGRES_DB: pocket_plan_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pocket -d pocket_plan_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://pocket:pocket@localhost:5432/pocket_plan_test
     steps:
       - uses: actions/checkout@v4
 
@@ -26,6 +43,11 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      # Falhas conhecidas nas dependências usadas em produção. O nível "critical" é provisório:
+      # as falhas "high" restantes estão no Prisma CLI (ferramenta de migrations) e só saem com o Prisma 8.
+      - name: Auditar dependências
+        run: npm audit --omit=dev --audit-level=critical
+
       - name: Gerar o cliente do Prisma
         run: npm run db:generate
 
@@ -34,3 +56,6 @@ jobs:
 
       - name: Build da interface
         run: npm run build
+
+      - name: Conferir a interface contra a CSP
+        run: node scripts/check-csp.mjs

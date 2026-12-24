@@ -2,19 +2,19 @@ import type { Express } from 'express';
 import request from 'supertest';
 import { prisma } from '../src/lib/prisma.js';
 
-/** Apaga todos os dados entre os testes (filhos antes dos pais). */
+let tables: string | null = null;
+
+/**
+ * Apaga todos os dados entre os testes, num único comando: as tabelas vêm do próprio banco,
+ * então uma tabela nova entra sem precisar mexer aqui. Só a tabela das migrations fica.
+ */
 export async function resetDatabase() {
-  await prisma.authAttempt.deleteMany();
-  await prisma.passwordResetToken.deleteMany();
-  await prisma.emailVerificationToken.deleteMany();
-  await prisma.noticeState.deleteMany();
-  await prisma.budget.deleteMany();
-  await prisma.entry.deleteMany();
-  await prisma.card.deleteMany();
-  await prisma.paymentMethod.deleteMany();
-  await prisma.category.deleteMany();
-  await prisma.session.deleteMany();
-  await prisma.user.deleteMany();
+  if (!tables) {
+    const rows = await prisma.$queryRaw<{ tablename: string }[]>`
+      SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    tables = rows.map((row) => `"public"."${row.tablename}"`).join(', ');
+  }
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`);
 }
 
 /** Cookie de sessão devolvido por uma resposta de cadastro ou login. */

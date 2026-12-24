@@ -76,6 +76,8 @@ a { color: var(--color-primary); font-weight: 600; }
   display: grid;
   place-items: center;
   padding: 24px;
+  /* App instalado no iPhone: a página começa por baixo da barra de status. */
+  padding-top: calc(24px + env(safe-area-inset-top));
 }
 
 .card {
@@ -180,6 +182,7 @@ a { color: var(--color-primary); font-weight: 600; }
   justify-content: space-between;
   align-items: center;
   padding: 12px 24px;
+  padding-top: calc(12px + env(safe-area-inset-top));
   background: var(--color-surface);
   box-shadow: 0 1px 0 var(--color-border);
 }
@@ -512,9 +515,9 @@ table.visually-hidden { display: block; }
 
 /* Celular */
 @media (max-width: 640px) {
-  .shell { place-items: start center; padding: 16px; }
+  .shell { place-items: start center; padding: 16px; padding-top: calc(16px + env(safe-area-inset-top)); }
   .auth-card { padding: 24px 20px; margin-top: 8px; }
-  .topbar { padding: 10px 16px; }
+  .topbar { padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top)); }
   .topbar__name { display: none; }
   .content { padding: 20px 16px calc(88px + env(safe-area-inset-bottom)); }
   .settings__section { padding: 16px; }
@@ -976,7 +979,7 @@ section:first-of-type > .class-group__header { margin-top: 0; }
 .bell__item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 @media (max-width: 640px) {
   .bell { position: static; }
-  .bell__panel { position: fixed; left: 8px; right: 8px; top: 60px; width: auto; }
+  .bell__panel { position: fixed; left: 8px; right: 8px; top: calc(60px + env(safe-area-inset-top)); width: auto; }
 }
 
 /*
@@ -1114,7 +1117,7 @@ li.destaque::after { border-radius: 12px; }
   background-size: 280px 280px;
 }
 [data-theme='dark'] .shell--auth { background-image: url('/pattern-dark.svg'); }
-.shell__theme { position: absolute; top: 16px; right: 16px; }
+.shell__theme { position: absolute; top: calc(16px + env(safe-area-inset-top)); right: 16px; }
 .shell--auth .auth-card { position: relative; }
 
 /* Botão de tema (RN-45): sol, lua e "A" de automático. */
@@ -1158,10 +1161,42 @@ li.destaque::after { border-radius: 12px; }
 .settings-content .settings__section { align-content: start; }
 /* Celular: o cartão de entrada começa abaixo do botão de tema, que não fica coberto. */
 @media (max-width: 640px) {
-  .shell--auth { padding-top: 72px; }
+  .shell--auth { padding-top: calc(72px + env(safe-area-inset-top)); }
 }
 
 /* PC com o assistente fechado: a aba dele fica na borda direita; o painel deixa esse espaço livre. */
 @media (min-width: 1280px) {
   html:not([data-assistant='open']) .content:has(.home) { padding-right: 64px; }
 }
+
+/* Verificação em duas etapas (RN-84) e aparelhos conectados (RN-81) */
+.two-factor__status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+.two-factor__qr { justify-self: center; width: min(220px, 70vw); line-height: 0; border-radius: 8px; overflow: hidden; }
+.two-factor__qr svg { width: 100%; height: auto; display: block; }
+.two-factor__open { text-align: center; text-decoration: none; }
+.two-factor__key summary { cursor: pointer; color: var(--color-primary); }
+.two-factor__secret { display: block; margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: var(--color-bg); font-size: 0.95rem; letter-spacing: 0.04em; word-break: break-all; user-select: all; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin: 0; padding: 12px 12px 12px 36px; border-radius: 8px; background: var(--color-bg); }
+.recovery-codes code { font-size: 0.95rem; letter-spacing: 0.04em; user-select: all; }
+.recovery-codes__actions { display: flex; gap: 8px; }
+.recovery-codes__actions .button { flex: 1; }
+.install-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+
+/* RN-87: situação da fila de lançamentos feitos sem internet, logo abaixo do topo */
+.queue-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 24px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: 0.85rem;
+}
+.queue-status--ok { background: var(--color-success-bg); color: var(--color-success); }
+.queue-status__item--error { color: var(--color-danger); font-weight: 600; }
+.queue-status__actions { display: flex; gap: 12px; margin-left: auto; }
+.queue-item { align-items: flex-start; gap: 12px; }
+.queue-item .badge { justify-self: start; margin-left: 0; }
+.queue-item__error { color: var(--color-danger); }
+.queue-item__actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }

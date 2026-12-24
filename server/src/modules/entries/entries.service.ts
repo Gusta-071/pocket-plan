@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { addMonths, formatDate, maxEntryDate, today } from '../../../../shared/period.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
 import { installmentAmounts, installmentDates, invoiceFor } from '../../../../shared/invoice.js';
@@ -185,10 +186,42 @@ type CreateInput = z.infer<typeof entrySchema>;
  * Com `installments`, cria o parcelamento inteiro numa transação.
  */
 export async function createEntry(userId: number, input: CreateInput) {
+  // RN-86: o mesmo lançamento enviado de novo (internet que caiu no meio, fila do aparelho) não duplica.
+  const existing = input.clientId ? await findByClientId(userId, input.clientId) : null;
+  if (existing) return existing;
+
+  try {
+    return await createNewEntry(userId, input);
+  } catch (error) {
+    // Dois envios simultâneos do mesmo código: o segundo esbarra no índice único e devolve o primeiro.
+    if (input.clientId && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const created = await findByClientId(userId, input.clientId);
+      if (created) return created;
+    }
+    throw error;
+  }
+}
+
+/** Lançamento já criado com este código (RN-86), no mesmo formato da criação, com `duplicate`. */
+async function findByClientId(userId: number, clientId: string) {
+  const entry = await prisma.entry.findUnique({ where: { userId_clientId: { userId, clientId } }, include: withInstallment });
+  if (!entry) return null;
+  const todayValue = today();
+  if (!entry.installmentId) return { entry: toPublicEntry(entry, todayValue), duplicate: true as const };
+  const group = await prisma.entry.findMany({
+    where: { installmentId: entry.installmentId },
+    orderBy: { installmentNumber: 'asc' },
+    include: withInstallment,
+  });
+  const entries = group.map((e) => toPublicEntry(e, todayValue));
+  return { entry: entries[0]!, entries, duplicate: true as const };
+}
+
+async function createNewEntry(userId: number, input: CreateInput) {
   await checkCategory(userId, input);
   const payment = await checkPayment(userId, input);
   const todayValue = today();
-  const { installments, ...fields } = input;
+  const { installments, clientId, ...fields } = input;
   const base = { ...fields, paymentMethodId: payment.paymentMethodId, cardId: payment.cardId, userId };
 
   if (!installments) {
@@ -196,7 +229,7 @@ export async function createEntry(userId: number, input: CreateInput) {
     // RN-54: no cartão, a compra nasce pendente; o check é o da fatura.
     const reopened = payment.cardId !== null && (await invoiceWasPaid(userId, payment.cardId, payDate));
     const paid = payment.cardId !== null ? false : (input.paid ?? suggestedPaid(input.date, todayValue));
-    const entry = await prisma.entry.create({ data: { ...base, payDate, paid }, include: withInstallment });
+    const entry = await prisma.entry.create({ data: { ...base, payDate, paid, clientId }, include: withInstallment });
     return { entry: toPublicEntry(entry, todayValue), ...(reopened && { warning: REOPENED_WARNING(payDate) }) };
   }
 
@@ -205,19 +238,22 @@ export async function createEntry(userId: number, input: CreateInput) {
   const dates = installmentDates(input.date, installments.count);
   const created = await prisma.$transaction(async (tx) => {
     const group = await tx.installment.create({ data: { userId, count: installments.count } });
-    const entries = [];
-    for (let i = 0; i < installments.count; i++) {
-      const date = dates[i]!;
-      // A primeira parcela segue o check do formulário; as seguintes, a sugestão pela data. No cartão, a fatura (RN-54).
-      const paid = payment.cardId !== null ? false : i === 0 ? (input.paid ?? suggestedPaid(date, todayValue)) : suggestedPaid(date, todayValue);
-      entries.push(
-        await tx.entry.create({
-          data: { ...base, amountCents: amounts[i]!, date, payDate: payDateFor(date, payment.card), paid, installmentId: group.id, installmentNumber: i + 1 },
-          include: withInstallment,
-        }),
-      );
-    }
-    return entries;
+    // Todas as parcelas num único comando: são até 480, e uma ida ao banco por parcela estouraria a transação.
+    await tx.entry.createMany({
+      data: dates.map((date, i) => ({
+        ...base,
+        amountCents: amounts[i]!,
+        date,
+        payDate: payDateFor(date, payment.card),
+        // A primeira parcela segue o check do formulário; as seguintes, a sugestão pela data. No cartão, a fatura (RN-54).
+        paid: payment.cardId !== null ? false : i === 0 ? (input.paid ?? suggestedPaid(date, todayValue)) : suggestedPaid(date, todayValue),
+        installmentId: group.id,
+        installmentNumber: i + 1,
+        // RN-86: o código fica na primeira parcela.
+        clientId: i === 0 ? clientId : undefined,
+      })),
+    });
+    return tx.entry.findMany({ where: { installmentId: group.id }, orderBy: { installmentNumber: 'asc' }, include: withInstallment });
   });
   const publicEntries = created.map((e) => toPublicEntry(e, todayValue));
   return { entry: publicEntries[0]!, entries: publicEntries };

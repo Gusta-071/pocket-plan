@@ -5,6 +5,8 @@ import { EntrySheet, entryLabel, PAID_LABELS, type Entry, type EntrySheetMode } 
 import { CheckButton } from '../components/CheckButton';
 import { Alert } from '../components/Form';
 import { PeriodNav } from '../components/PeriodNav';
+import { useReloadOnQueueSent } from '../components/QueueStatus';
+import { useEntryQueue } from '../lib/entryQueue';
 import { api } from '../lib/api';
 import { CATEGORY_COLORS, type Category, type CategoryType } from '../lib/categories';
 import { formatMoney, formatSigned } from '../lib/money';
@@ -41,13 +43,15 @@ function offsetOf(date: string, user: User): number {
 }
 
 export function EntriesPage({ user }: { user: User }) {
-  const { categories, error: categoriesError } = useCategories();
+  // RN-87: sem internet, o formulário usa as categorias e formas de pagamento guardadas no aparelho.
+  const { categories, error: categoriesError } = useCategories(true);
   const [offset, setOffset] = useState(0);
   const [type, setType] = useState<CategoryType | 'ALL'>('ALL');
   const [categoryId, setCategoryId] = useState<number | 'ALL'>('ALL');
   // RN-71: "m:<id>" filtra por forma de pagamento; "c:<id>", por cartão.
   const [payment, setPayment] = useState<string>('ALL');
-  const { methods, cards } = usePayments();
+  const { methods, cards } = usePayments(true);
+  const queue = useEntryQueue(user.id);
   const [data, setData] = useState<{ entries: Entry[]; totals: Totals } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<EntrySheetMode | null>(null);
@@ -79,6 +83,16 @@ export function EntriesPage({ user }: { user: User }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadOnQueueSent(load);
+
+  // RN-87: o que ainda está só neste aparelho, no período e nos filtros escolhidos.
+  const queued = queue.filter(
+    (item) =>
+      item.date >= period.start &&
+      item.date <= period.end &&
+      (type === 'ALL' || item.type === type) &&
+      (categoryId === 'ALL' || item.payload.categoryId === categoryId),
+  );
 
   const byId = new Map<number, Category>((categories ?? []).map((c) => [c.id, c]));
   const filterOptions = (categories ?? []).filter((c) => type === 'ALL' || c.type === type);
@@ -268,7 +282,35 @@ export function EntriesPage({ user }: { user: User }) {
             </p>
           )}
 
-          {data && groups.length === 0 && (
+          {queued.length > 0 && (
+            <section className="day">
+              <h2 className="day__title">Neste aparelho</h2>
+              <ul className="list">
+                {queued.map((item) => (
+                  <li key={item.clientId}>
+                    <div className="list__item list__item--static entry">
+                      <span className="entry__text">
+                        <span className="list__label">{item.label}</span>
+                        <span className="muted small">
+                          {formatDate(item.date)}
+                          {item.status === 'pending' ? (
+                            <span className="badge">⏳ Aguardando envio</span>
+                          ) : (
+                            <span className="badge badge--danger">⚠ Recusado</span>
+                          )}
+                        </span>
+                      </span>
+                      <span className={`amount amount--${item.type === 'INCOME' ? 'income' : 'expense'}`}>
+                        {formatSigned(item.amountCents, item.type)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {data && groups.length === 0 && queued.length === 0 && (
             <div className="empty">
               <p>Nenhum lançamento neste período{type !== 'ALL' || categoryId !== 'ALL' || payment !== 'ALL' ? ' com esses filtros' : ''}.</p>
               <p className="muted small">Toque em “+” para registrar uma receita ou despesa.</p>

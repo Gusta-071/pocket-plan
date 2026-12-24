@@ -1,0 +1,27 @@
+name: CodeQL
+
+# Análise estática do código em busca de falhas de segurança (injeção, XSS, dados sensíveis em logs...).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 9 * * 1' # toda segunda-feira, para pegar regras novas do CodeQL
+
+jobs:
+  analyze:
+    name: Analisar o código
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+
+      - uses: github/codeql-action/analyze@v3

@@ -1,18 +1,25 @@
 import type { z } from 'zod';
 import type { PeriodNaming } from '../../../../shared/period.js';
+import { assertPasswordNotBreached } from '../../lib/breached-passwords.js';
+import { registrationAllowlist } from '../../lib/config.js';
 import { generateToken, hashPassword, hashToken, spendPasswordCheckTime, verifyPassword } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { sendMail } from '../../lib/mailer.js';
 import { prisma } from '../../lib/prisma.js';
+import { decryptSecret } from '../../lib/secret-box.js';
+import { verifyTotp } from '../../lib/totp.js';
 import { categoryNameKey, DEFAULT_CATEGORIES } from '../categories/categories.constants.js';
 import { defaultPaymentMethodsData } from '../payment-methods/payment-methods.constants.js';
+import { notifyNewDevice, notifySecurityChange } from './auth.notices.js';
 import type {
   forgotPasswordSchema,
+  loginCodeSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
   verifyEmailSchema,
 } from './auth.schemas.js';
+import type { ClientInfo } from './auth.session.js';
 
 const MINUTE = 60 * 1000;
 export const SESSION_DURATION_MS = 7 * 24 * 60 * MINUTE; // RN-08
@@ -22,6 +29,9 @@ const ATTEMPT_WINDOW_MS = 15 * MINUTE; // RN-08c, RN-09c e RN-09h
 const MAX_LOGIN_FAILURES = 10; // RN-08c
 const MAX_RESET_REQUESTS = 3; // RN-09c
 const MAX_VERIFICATION_EMAILS = 3; // RN-09h
+const SESSION_TOUCH_INTERVAL_MS = 5 * MINUTE; // RN-81
+const LOGIN_CHALLENGE_DURATION_MS = 5 * MINUTE; // RN-84c
+const MAX_LOGIN_CHALLENGE_FAILURES = 5; // RN-84c
 
 export const FORGOT_PASSWORD_MESSAGE = 'Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.';
 
@@ -43,6 +53,8 @@ export type PublicUser = {
   warningPercent: number;
   /** RN-72b */
   noticeSnoozeDays: number;
+  /** RN-84 */
+  twoFactorEnabled: boolean;
 };
 
 type UserRow = {
@@ -56,6 +68,7 @@ type UserRow = {
   initialBalanceCents: number;
   warningPercent: number;
   noticeSnoozeDays: number;
+  totpEnabledAt: Date | null;
 };
 
 export function toPublicUser(user: UserRow): PublicUser {
@@ -70,6 +83,7 @@ export function toPublicUser(user: UserRow): PublicUser {
     initialBalanceCents: user.initialBalanceCents,
     warningPercent: user.warningPercent,
     noticeSnoozeDays: user.noticeSnoozeDays,
+    twoFactorEnabled: user.totpEnabledAt !== null,
   };
 }
 
@@ -79,11 +93,69 @@ async function countRecentAttempts(kind: AttemptKind, email: string): Promise<nu
   });
 }
 
-async function createSession(userId: number): Promise<{ token: string; expiresAt: Date }> {
+async function createSession(userId: number, device = ''): Promise<{ token: string; expiresAt: Date }> {
   const token = generateToken();
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
-  await prisma.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt } });
+  await prisma.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt, device: device.slice(0, 100) } });
   return { token, expiresAt };
+}
+
+/**
+ * Reconhece o aparelho pelo cookie dele (RN-82) e devolve o token a gravar no cookie.
+ * Aparelho que a conta ainda não conhece passa a ser conhecido; se `notify`, o usuário recebe o aviso.
+ */
+async function rememberDevice(user: UserRow, client: ClientInfo, notify: boolean): Promise<string> {
+  const now = new Date();
+  if (client.deviceToken) {
+    const { count } = await prisma.knownDevice.updateMany({
+      where: { userId: user.id, tokenHash: hashToken(client.deviceToken) },
+      data: { lastSeenAt: now },
+    });
+    if (count > 0) return client.deviceToken;
+  }
+  // O mesmo navegador pode ser usado por mais de uma conta: o token do cookie é reaproveitado.
+  const token = client.deviceToken ?? generateToken();
+  await prisma.knownDevice.create({ data: { userId: user.id, tokenHash: hashToken(token) } });
+  if (notify) await notifyNewDevice(user, client.device, now);
+  return token;
+}
+
+export type SessionGrant = { user: PublicUser; session: { token: string; expiresAt: Date }; deviceToken: string };
+
+/** Abre a sessão depois de todas as verificações (RN-08, RN-81, RN-82). */
+async function grantSession(user: UserRow, client: ClientInfo): Promise<SessionGrant> {
+  const session = await createSession(user.id, client.device);
+  const deviceToken = await rememberDevice(user, client, true);
+  return { user: toPublicUser(user), session, deviceToken };
+}
+
+/**
+ * Confere um código da verificação em duas etapas (RN-84b, RN-84d): do autenticador, com 6 dígitos,
+ * ou de recuperação. Um código aceito é gasto e não vale de novo. Devolve se o código valeu.
+ */
+export async function consumeSecondFactor(
+  user: { id: number; totpSecret: string | null; totpLastStep: number | null },
+  rawCode: string,
+): Promise<boolean> {
+  const code = rawCode.replace(/[\s-]/g, '').toLowerCase();
+  if (!user.totpSecret) return false;
+
+  if (/^\d{6}$/.test(code)) {
+    const step = verifyTotp(decryptSecret(user.totpSecret), code, Date.now(), user.totpLastStep);
+    if (step === null) return false;
+    // Só grava se nenhum outro login usou este intervalo ao mesmo tempo.
+    const { count } = await prisma.user.updateMany({
+      where: { id: user.id, OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }] },
+      data: { totpLastStep: step },
+    });
+    return count > 0;
+  }
+
+  const { count } = await prisma.recoveryCode.updateMany({
+    where: { userId: user.id, codeHash: hashToken(code), usedAt: null },
+    data: { usedAt: new Date() },
+  });
+  return count > 0;
 }
 
 /** Gera um novo link de confirmação, invalida os anteriores e envia o e-mail (RN-09f, RN-09h). */
@@ -110,10 +182,17 @@ async function sendVerificationEmail(user: UserRow, appUrl: string): Promise<voi
   });
 }
 
-/** RN-05, RN-06, RN-07, RN-08b, RN-09, RN-09f. */
-export async function register(input: z.infer<typeof registerSchema>, appUrl: string) {
+/** RN-05, RN-06, RN-07, RN-08b, RN-09, RN-09f, RN-77. */
+export async function register(input: z.infer<typeof registerSchema>, appUrl: string, client: ClientInfo) {
+  // RN-77: com a lista de convidados configurada, só esses e-mails criam conta.
+  const allowlist = registrationAllowlist();
+  if (allowlist && !allowlist.has(input.email)) {
+    throw new AppError(403, 'REGISTRATION_CLOSED', 'O cadastro está restrito a convidados.');
+  }
+
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) throw new AppError(409, 'EMAIL_IN_USE', 'Este e-mail já está em uso.');
+  await assertPasswordNotBreached(input.password, 'password'); // RN-80
 
   // RN-09: o dia de início (1) e o nome do período (automático) vêm dos padrões do banco,
   // e a conta nasce com as categorias padrão (RN-15), tudo na mesma operação.
@@ -135,14 +214,23 @@ export async function register(input: z.infer<typeof registerSchema>, appUrl: st
     console.error('Falha ao enviar o e-mail de confirmação:', error);
   });
 
-  return { user: toPublicUser(user), session: await createSession(user.id) };
+  // RN-82: o aparelho em que a conta foi criada já nasce conhecido, sem aviso.
+  const session = await createSession(user.id, client.device);
+  const deviceToken = await rememberDevice(user, client, false);
+  return { user: toPublicUser(user), session, deviceToken };
 }
 
-/** RN-08, RN-08a, RN-08c. */
-export async function login(input: z.infer<typeof loginSchema>) {
-  if ((await countRecentAttempts('LOGIN_FAILURE', input.email)) >= MAX_LOGIN_FAILURES) {
+export type LoginResult = ({ kind: 'session' } & SessionGrant) | { kind: 'challenge'; challenge: string };
+
+async function assertLoginAttemptsLeft(email: string): Promise<void> {
+  if ((await countRecentAttempts('LOGIN_FAILURE', email)) >= MAX_LOGIN_FAILURES) {
     throw new AppError(429, 'TOO_MANY_ATTEMPTS', 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.');
   }
+}
+
+/** RN-08, RN-08a, RN-08c, RN-84c. */
+export async function login(input: z.infer<typeof loginSchema>, client: ClientInfo): Promise<LoginResult> {
+  await assertLoginAttemptsLeft(input.email);
 
   const user = await prisma.user.findUnique({ where: { email: input.email } });
   const valid = user
@@ -153,7 +241,43 @@ export async function login(input: z.infer<typeof loginSchema>) {
     await prisma.authAttempt.create({ data: { kind: 'LOGIN_FAILURE', email: input.email } });
     throw new AppError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha inválidos.');
   }
-  return { user: toPublicUser(user), session: await createSession(user.id) };
+
+  // RN-84c: com a verificação em duas etapas, a senha correta só leva à etapa do código.
+  if (user.totpEnabledAt) {
+    const challenge = generateToken();
+    await prisma.loginChallenge.create({
+      data: { tokenHash: hashToken(challenge), userId: user.id, expiresAt: new Date(Date.now() + LOGIN_CHALLENGE_DURATION_MS) },
+    });
+    return { kind: 'challenge', challenge };
+  }
+  return { kind: 'session', ...(await grantSession(user, client)) };
+}
+
+/** RN-84c: segunda etapa do login, com o código do autenticador ou de recuperação. */
+export async function completeLogin(input: z.infer<typeof loginCodeSchema>, client: ClientInfo): Promise<SessionGrant> {
+  const expired = () => new AppError(401, 'LOGIN_CHALLENGE_EXPIRED', 'A verificação expirou. Entre de novo com sua senha.');
+
+  const challenge = await prisma.loginChallenge.findUnique({ where: { tokenHash: hashToken(input.challenge) }, include: { user: true } });
+  if (!challenge || challenge.expiresAt <= new Date() || challenge.failures >= MAX_LOGIN_CHALLENGE_FAILURES) {
+    if (challenge) await prisma.loginChallenge.delete({ where: { id: challenge.id } }).catch(() => undefined);
+    throw expired();
+  }
+  const { user } = challenge;
+  await assertLoginAttemptsLeft(user.email);
+
+  if (!(await consumeSecondFactor(user, input.code))) {
+    await prisma.$transaction([
+      prisma.loginChallenge.update({ where: { id: challenge.id }, data: { failures: { increment: 1 } } }),
+      prisma.authAttempt.create({ data: { kind: 'LOGIN_FAILURE', email: user.email } }), // RN-84c conta no RN-08c
+    ]);
+    const message = 'Código inválido.';
+    throw new AppError(400, 'INVALID_2FA_CODE', message, [{ path: 'code', message }]);
+  }
+
+  // Cada etapa abre uma sessão só: se outra requisição já usou esta, não abre de novo.
+  const { count } = await prisma.loginChallenge.deleteMany({ where: { id: challenge.id } });
+  if (count === 0) throw expired();
+  return grantSession(user, client);
 }
 
 export async function logout(sessionToken: string | undefined): Promise<void> {
@@ -169,9 +293,14 @@ export async function findUserBySession(sessionToken: string | undefined): Promi
     include: { user: true },
   });
   if (!session) return null;
-  if (session.expiresAt <= new Date()) {
+  const now = new Date();
+  if (session.expiresAt <= now) {
     await prisma.session.delete({ where: { id: session.id } }).catch(() => undefined);
     return null;
+  }
+  // RN-81: último uso, sem gravar a cada requisição.
+  if (now.getTime() - session.lastUsedAt.getTime() >= SESSION_TOUCH_INTERVAL_MS) {
+    await prisma.session.update({ where: { id: session.id }, data: { lastUsedAt: now } }).catch(() => undefined);
   }
   return toPublicUser(session.user);
 }
@@ -249,6 +378,8 @@ export async function resetPassword(input: z.infer<typeof resetPasswordSchema>):
     throw new AppError(400, 'SAME_PASSWORD', message, [{ path: 'password', message }]);
   }
 
+  await assertPasswordNotBreached(input.password, 'password'); // RN-80
+
   const passwordHash = await hashPassword(input.password);
   await prisma.$transaction(async (tx) => {
     // Marca como usado só se ainda não foi: duas requisições simultâneas não usam o mesmo código.
@@ -262,4 +393,5 @@ export async function resetPassword(input: z.infer<typeof resetPasswordSchema>):
     await tx.user.updateMany({ where: { id: resetToken.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
     await tx.session.deleteMany({ where: { userId: resetToken.userId } });
   });
+  await notifySecurityChange(user, 'PASSWORD_RESET', now); // RN-83
 }

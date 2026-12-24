@@ -1,7 +1,9 @@
 import type { z } from 'zod';
+import { assertPasswordNotBreached } from '../../lib/breached-passwords.js';
 import { hashPassword, hashToken, verifyPassword } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+import { notifySecurityChange } from '../auth/auth.notices.js';
 import { toPublicUser, type PublicUser } from '../auth/auth.service.js';
 import type { changePasswordSchema, preferencesSchema, profileSchema } from './settings.schemas.js';
 
@@ -12,7 +14,7 @@ const MAX_PASSWORD_FAILURES = 10;
  * Confere a senha atual. Erros contam no mesmo limite do login (RN-08c),
  * para que uma sessão aberta não sirva para adivinhar a senha.
  */
-async function checkCurrentPassword(userId: number, password: string, field: string) {
+export async function checkCurrentPassword(userId: number, password: string, field: string) {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   const failures = await prisma.authAttempt.count({
     where: { kind: 'LOGIN_FAILURE', email: user.email, createdAt: { gt: new Date(Date.now() - ATTEMPT_WINDOW_MS) } },
@@ -49,6 +51,7 @@ export async function changePassword(
     const message = 'A nova senha deve ser diferente da senha atual.';
     throw new AppError(400, 'SAME_PASSWORD', message, [{ path: 'newPassword', message }]);
   }
+  await assertPasswordNotBreached(input.newPassword, 'newPassword'); // RN-80
   const passwordHash = await hashPassword(input.newPassword);
   await prisma.$transaction([
     prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
@@ -56,6 +59,7 @@ export async function changePassword(
       where: { userId, ...(currentSessionToken && { tokenHash: { not: hashToken(currentSessionToken) } }) },
     }),
   ]);
+  await notifySecurityChange(user, 'PASSWORD_CHANGED'); // RN-83
 }
 
 /** RN-46 */

@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
+import { logSecurityEvent } from './security-log.js';
 
 /** Erro de regra de negócio ou de requisição, com status HTTP e código estável. */
 export class AppError extends Error {
@@ -20,8 +21,22 @@ export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada.' } });
 };
 
-export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+/** Recusas que entram no registro de eventos de segurança (RN-79). */
+const SECURITY_ERROR_CODES = new Set([
+  'INVALID_CREDENTIALS',
+  'TOO_MANY_ATTEMPTS',
+  'TOO_MANY_REQUESTS',
+  'CROSS_SITE_REQUEST',
+  'REGISTRATION_CLOSED',
+  'INVALID_2FA_CODE',
+  'LOGIN_CHALLENGE_EXPIRED',
+]);
+
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof AppError) {
+    if (SECURITY_ERROR_CODES.has(err.code)) {
+      logSecurityEvent(err.code, req, (req.body as { email?: unknown } | undefined)?.email);
+    }
     res.status(err.status).json({ error: { code: err.code, message: err.message, fields: err.fields } });
     return;
   }

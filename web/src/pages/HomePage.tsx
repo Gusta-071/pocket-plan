@@ -7,6 +7,7 @@ import { BillRow, InvoiceSheet, toggleBill, type BillItem } from '../components/
 import { Alert } from '../components/Form';
 import { ManageCategoriesLink, ManagePaymentsLink } from '../components/ManageCategoriesLink';
 import { PeriodNav } from '../components/PeriodNav';
+import { useReloadOnQueueSent } from '../components/QueueStatus';
 import { api } from '../lib/api';
 import { STATUS_LABELS, type BudgetStatus } from '../lib/budgets';
 import { CATEGORY_COLORS, EXPENSE_CLASS_LABELS, type Category, type CategoryColor, type ExpenseClass } from '../lib/categories';
@@ -114,6 +115,7 @@ export function HomePage({ user }: { user: User }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadOnQueueSent(load);
 
   async function togglePaid(item: BillItem) {
     try {

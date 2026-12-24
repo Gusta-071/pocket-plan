@@ -20,7 +20,10 @@ Este documento define as regras do domínio do Pocket Plan. Cada regra tem um id
 | Cartões de crédito: faturas, limite e parcelamento | RN-51 a RN-57 | Implementada |
 | Assistente com IA | RN-66 | Implementada (depende do Ollama na máquina) |
 | Avisos | RN-72 a RN-72c | Implementada |
+| Segurança da aplicação e das contas | RN-73 a RN-84f | Implementada |
 | Configurações da conta | RN-42 a RN-47a | Implementada |
+| Aplicativo no celular | RN-85 | Implementada |
+| Lançamentos sem internet | RN-86, RN-87 | Implementada (novos lançamentos; editar e excluir ainda exigem internet) |
 | Despesas compartilhadas | RN-58 a RN-65 | *Planejada* ([issue #25](https://github.com/Gusta-071/pocket-plan/issues/25)) |
 | Carteira de investimentos com rendimento | RN-35 a RN-41 | *Adiada* (ver Decisões adiadas) |
 
@@ -230,6 +233,45 @@ As regras citam umas às outras pelo identificador; os comentários do código e
   - **RN-72b — Dispensar.** O usuário pode dispensar um aviso: ele sai do sino pelo número de dias escolhido nas configurações (1, 3, 7, 15 ou 30 dias; padrão 3). Passado esse tempo, se a situação continuar, o aviso volta; se piorar antes, volta na hora. As configurações listam os avisos dispensados que ainda valem, com a data em que voltam e a opção de mostrá-los de novo.
   - **RN-72c — Destaque.** Ao clicar num aviso, o app abre a tela onde ele se resolve, rola até o item e o destaca por alguns segundos (com animação, exceto para quem desativou animações no sistema).
 
+## Segurança da aplicação e das contas
+
+Regras para o app ficar acessível pela internet. As de RN-73 a RN-79 valem para todas as rotas da API; as de RN-80 a RN-84f protegem as contas. Todas se somam às regras de conta (RN-05 a RN-09i) e ao isolamento de dados (RN-04).
+
+- **RN-73 — Cabeçalhos de segurança.** Toda resposta da API sai com cabeçalhos que impedem o navegador de usá-la de forma indevida: não pode ser aberta dentro de outro site, não executa nada (política de conteúdo que bloqueia tudo), não tem o tipo adivinhado pelo navegador, não envia o endereço de origem a outros sites e não fica guardada em cache, porque contém dados financeiros. Em produção, o navegador também é instruído a usar sempre HTTPS (HSTS, por 2 anos). As páginas da interface saem com uma política de conteúdo que só aceita scripts, estilos, imagens e conexões do próprio app e impede que sejam abertas dentro de outro site.
+- **RN-74 — Requisições de outros sites.** Requisições que alteram dados (tudo que não é consulta) só são aceitas quando partem do próprio app. O servidor confere o cabeçalho `Sec-Fetch-Site`, que o navegador preenche sozinho, e, na falta dele, a origem (`Origin`), que precisa ser o endereço do app (`APP_URL`). Uma requisição vinda de outro site é recusada (`CROSS_SITE_REQUEST`), mesmo que o navegador envie junto o cookie da sessão. Clientes que não são navegadores não enviam esses cabeçalhos e não carregam o cookie de ninguém, por isso não são afetados.
+- **RN-75 — Limite de requisições por endereço.** Além dos limites por e-mail (RN-08c, RN-09c, RN-09h), cada endereço de rede (IP) tem um limite de requisições, para impedir que alguém teste muitos e-mails, crie contas em massa ou sobrecarregue o servidor:
+
+  | O quê | Limite por IP |
+  | --- | --- |
+  | Qualquer rota da API | 300 por minuto |
+  | Login | 30 a cada 15 minutos |
+  | Cadastro | 5 por hora |
+  | Pedidos de e-mail (recuperação de senha e reenvio da confirmação) | 10 por hora |
+  | Uso de códigos (confirmar e-mail, redefinir senha e código da verificação em duas etapas) | 20 a cada 15 minutos |
+
+  Ao passar do limite, a requisição é recusada (`TOO_MANY_REQUESTS`) com o tempo de espera no cabeçalho `Retry-After`. Os contadores ficam no banco, porque o servidor pode rodar em várias instâncias que não compartilham memória. Atrás de um proxy (como o da hospedagem), o IP é lido do cabeçalho que o proxy preenche, e só quando isso está configurado (`TRUST_PROXY`); sem essa configuração, o cabeçalho é ignorado, para que ninguém escolha o próprio IP.
+- **RN-76 — Cookie da sessão.** O cookie da sessão (RN-08) não é acessível por scripts da página (`HttpOnly`), não é enviado em navegação iniciada por outros sites, exceto ao abrir um link (`SameSite=Lax`), e, em produção, só trafega por HTTPS (`Secure`) e usa o prefixo `__Host-`, que obriga o navegador a só aceitá-lo do próprio endereço do app, sem subdomínios.
+- **RN-77 — Cadastro restrito.** O app pode ser fechado a convidados: com a lista de e-mails permitidos configurada (`REGISTRATION_ALLOWLIST`, separados por vírgula), só esses e-mails conseguem criar conta; os demais recebem "O cadastro está restrito a convidados" (`REGISTRATION_CLOSED`). A comparação usa o e-mail normalizado (RN-06). Contas que já existem continuam entrando normalmente, mesmo se o e-mail sair da lista. Sem a lista, o cadastro é aberto, o que em produção só é permitido de forma explícita (RN-78).
+- **RN-78 — Configuração obrigatória em produção.** Em produção, o servidor se recusa a iniciar, listando o que falta, se:
+  - o endereço do app (`APP_URL`) não usa HTTPS;
+  - o banco de produção (`DATABASE_URL`) não está configurado;
+  - o envio de e-mail não está configurado (`SMTP_HOST`), porque os links de confirmação e de recuperação apareceriam nos registros do servidor (RN-09e);
+  - o cadastro não está restrito (RN-77) nem declarado aberto (`REGISTRATION_OPEN=true`);
+  - o limite de requisições (RN-75) ou a consulta de senhas vazadas (RN-80) está desligada;
+  - a chave de criptografia (`ENCRYPTION_KEY`, 32 bytes em base64) não está configurada, porque ela protege as chaves da verificação em duas etapas (RN-84a).
+- **RN-79 — Registro de eventos de segurança.** O servidor registra, em uma linha por evento: login com sucesso e com erro, códigos da verificação em duas etapas errados, ativação e desativação dela, bloqueios por limite de tentativas ou de requisições, requisições recusadas por virem de outro site e cadastros recusados pela lista de convidados. Cada registro tem a data, o tipo do evento e o IP, e o e-mail aparece mascarado (`a***@example.com`). Senhas, códigos e cookies nunca são registrados.
+- **RN-80 — Senhas vazadas.** No cadastro (RN-05), na redefinição (RN-09d) e na troca de senha (RN-43), a senha nova é recusada se já apareceu em vazamentos de dados conhecidos: "Esta senha já apareceu em vazamentos de dados. Escolha outra." (`PASSWORD_BREACHED`). A consulta é feita ao serviço Pwned Passwords sem revelar a senha: só os 5 primeiros caracteres do hash SHA-1 dela saem do servidor, e a comparação com a lista devolvida é feita no próprio servidor. Se o serviço não responder em 3 segundos, a senha é aceita, para que uma falha dele não impeça ninguém de usar o app. A regra vale só para senhas novas: quem já tem uma senha vazada continua entrando.
+- **RN-81 — Sessões ativas.** Cada sessão (RN-08) guarda a descrição do aparelho, tirada do navegador (por exemplo, "Safari no iPhone"), a data em que começou e a do último uso, atualizada no máximo a cada 5 minutos. Nos ajustes, o usuário vê as sessões ativas, da usada mais recentemente para a mais antiga, com a atual marcada como "Este aparelho", e pode encerrar qualquer uma das outras. Sair de todos os aparelhos (RN-46) continua disponível.
+- **RN-82 — Aviso de acesso por aparelho novo.** O aparelho é reconhecido por um cookie próprio, aleatório, que dura 1 ano, com as mesmas proteções do cookie da sessão (RN-76). O servidor guarda só o hash dele, por conta. Ao entrar por um aparelho que a conta ainda não conhece, o usuário recebe um e-mail com o aparelho e a data e a hora do acesso, orientando a trocar a senha e sair de todos os aparelhos se não foi ele. O aparelho em que a conta foi criada já nasce conhecido.
+- **RN-83 — Aviso de mudanças na segurança.** O usuário recebe um e-mail quando a senha é trocada (RN-43) ou redefinida (RN-09d), quando a verificação em duas etapas é ativada ou desativada e quando novos códigos de recuperação são gerados (RN-84). Os e-mails nunca contêm a senha nem códigos.
+- **RN-84 — Verificação em duas etapas.** O usuário pode proteger a conta com um código de 6 dígitos gerado por um app autenticador (Google Authenticator, Microsoft Authenticator, Senhas do iPhone e outros), além da senha.
+  - **RN-84a — Ativação.** Nos ajustes, o usuário confirma a senha atual e recebe a chave do autenticador: um QR code, a chave em texto e um link que abre o app autenticador no próprio celular. A ativação só é concluída quando ele digita um código válido gerado pelo app, o que prova que a chave foi guardada. Ao ativar, as outras sessões da conta são encerradas. A chave é guardada criptografada (AES-256-GCM, com a chave de criptografia do ambiente, `ENCRYPTION_KEY`).
+  - **RN-84b — Código.** O código segue o padrão TOTP (RFC 6238): muda a cada 30 segundos, e são aceitos o código do intervalo atual, o do anterior e o do seguinte, para tolerar relógios um pouco adiantados ou atrasados. Cada código só pode ser usado uma vez.
+  - **RN-84c — Entrada.** Com a verificação ativada, a senha correta não abre a sessão: o app pede o código do autenticador. Essa etapa vale por 5 minutos e aceita até 5 códigos errados; depois disso, é preciso informar a senha de novo. Os códigos errados também contam no limite de tentativas de login do e-mail (RN-08c).
+  - **RN-84d — Códigos de recuperação.** Ao ativar, o usuário recebe 10 códigos de recuperação, mostrados uma única vez, que substituem o código do autenticador se ele perder o celular. Cada código vale uma vez. Só o hash deles é guardado. Os ajustes mostram quantos códigos ainda restam, e o usuário pode gerar um conjunto novo, o que invalida os anteriores.
+  - **RN-84e — Desativação.** Desativar exige a senha atual e um código do autenticador ou de recuperação. O mesmo vale para gerar novos códigos de recuperação.
+  - **RN-84f — Sem atalho.** Redefinir a senha pelo e-mail (RN-09d) não desativa a verificação: para entrar, o código continua sendo pedido. Quem perder o autenticador e os códigos de recuperação perde o acesso à conta. Por isso, o app pede que os códigos sejam guardados num lugar seguro ao ativá-la.
+
 ## Despesas compartilhadas *(planejada)*
 
 - **RN-58 — Grupo.** O usuário pode criar grupos para dividir despesas com outras pessoas (ex.: "Casa", "Viagem para a praia"). Um grupo tem nome (1 a 40 caracteres) e até 20 membros. Quem cria o grupo é o **administrador**. Cada usuário pode participar de até 20 grupos.
@@ -257,6 +299,17 @@ As regras citam umas às outras pelo identificador; os comentários do código e
   - O administrador pode excluir o grupo quando todos os saldos estão zerados. A exclusão apaga despesas e acertos do grupo, com confirmação.
   - Ao sair ou ao excluir o grupo, os lançamentos pessoais ligados (RN-64) continuam existindo como lançamentos comuns, sem ligação.
   - Nas despesas antigas do grupo, quem saiu aparece como "Ex-membro".
+
+## Aplicativo no celular
+
+- **RN-85 — App instalável.** O Pocket Plan pode ser instalado na tela de início do celular, como um app (PWA), sem loja: no iPhone, pelo Safari, em Compartilhar → Adicionar à Tela de Início; no Android, pelo menu do Chrome. Instalado, ele abre em tela cheia, sem a barra do navegador, e respeita o entalhe e a barra inferior do iPhone. Os ajustes têm uma seção com esse passo a passo, que reconhece quando o app já está instalado. O app guarda no aparelho os arquivos da interface, para abrir mais rápido e sem internet; os dados financeiros vêm sempre do servidor e não ficam guardados, exceto os lançamentos feitos sem internet enquanto aguardam envio (RN-87). O app instalado não compartilha o login com o navegador: a conta é acessada uma vez dentro dele.
+- **RN-86 — Envio repetido não duplica.** Cada lançamento novo ganha, no aparelho, um código único no momento em que o formulário é aberto. O servidor guarda esse código junto do lançamento (na compra parcelada, na primeira parcela) e não aceita dois lançamentos da mesma conta com o mesmo código: se o mesmo envio chegar de novo (a conexão caiu antes da resposta, o botão foi tocado duas vezes, a fila reenviou), ele responde com o lançamento que já existe, sem gravar outro. O código é opcional: lançamentos sem ele são gravados normalmente.
+- **RN-87 — Lançamentos sem internet.** Sem conexão (ou com o servidor fora do ar), um lançamento novo não se perde: ele fica guardado neste aparelho, numa fila da conta, e é enviado sozinho quando houver chance: ao abrir o app, quando a internet volta e quando o app volta para a tela. No iPhone, o app fechado não envia nada; o envio acontece na próxima vez que ele for aberto. Se um envio falhar mesmo com o aparelho conectado, ele é tentado de novo a cada 30 segundos enquanto houver pendentes. Antes de guardar, o formulário confere no aparelho o que não depende do servidor (valor, data, categoria, forma de pagamento, cartão no crédito e número de parcelas), para o erro aparecer na hora e não na volta da internet.
+  - **O que aparece:** uma faixa logo abaixo do topo mostra quando o app está sem internet, quantos lançamentos aguardam envio (com "Enviar agora" e "Ver"), quantos foram recusados e, por alguns segundos, quantos acabaram de ser enviados. Na lista de lançamentos, os da fila aparecem em "Neste aparelho", com o sinal ⏳ aguardando envio ou ⚠ recusado. Ao serem enviados, passam a aparecer na lista normal, e as telas se atualizam.
+  - **Recusa:** se o servidor recusar um lançamento da fila pela regra (por exemplo, o cartão foi excluído em outro aparelho), ele fica marcado como recusado, com o motivo, e não volta a ser enviado sozinho. A pessoa pode tentar de novo ou descartar, em "Ver". Sem sessão válida, a fila espera a pessoa entrar de novo; não recusa nada.
+  - **O que fica no aparelho:** a fila (só até o envio); a conta, para o app abrir sem internet sem cair no login; e o mínimo para o formulário de lançamento funcionar: categorias, formas de pagamento e, dos cartões, só nome, cor e dias de fechamento e vencimento. Limites, saldos, totais e a lista de lançamentos não ficam guardados. Sem internet, o formulário não mostra o limite disponível do cartão; a regra do limite vale quando o lançamento chega ao servidor.
+  - **Ao sair da conta:** a conta e o catálogo são apagados do aparelho. A fila fica e é enviada quando a mesma conta entrar de novo.
+  - **Fora do alcance, por enquanto:** editar, excluir e marcar como pago exigem internet.
 
 ## Assistente com IA
 

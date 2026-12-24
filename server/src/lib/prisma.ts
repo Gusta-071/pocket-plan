@@ -1,14 +1,13 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 
-const databaseUrl = process.env.DATABASE_URL ?? 'file:./data/pocket-plan.db';
-
-// O SQLite cria o arquivo, mas não a pasta onde ele fica.
-const databaseFile = databaseUrl.replace(/^file:/, '');
-if (databaseFile !== ':memory:') mkdirSync(dirname(databaseFile), { recursive: true });
+/** Banco local do docker-compose.yml, usado quando DATABASE_URL não está definida. */
+const LOCAL_DATABASE_URL = 'postgresql://pocket:pocket@127.0.0.1:5433/pocket_plan';
 
 export const prisma = new PrismaClient({
-  adapter: new PrismaBetterSqlite3({ url: databaseUrl }),
+  adapter: new PrismaPg({
+    connectionString: process.env.DATABASE_URL ?? LOCAL_DATABASE_URL,
+    // Poucas conexões por instância: na hospedagem, várias instâncias dividem o limite do banco.
+    max: Number(process.env.DATABASE_POOL_MAX ?? 5),
+  }),
 });

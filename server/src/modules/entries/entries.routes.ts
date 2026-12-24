@@ -12,7 +12,9 @@ entryRoutes.get('/', async (req, res) => {
 });
 
 entryRoutes.post('/', async (req, res) => {
-  res.status(201).json(await entries.createEntry(currentUser(res).id, entrySchema.parse(req.body)));
+  const result = await entries.createEntry(currentUser(res).id, entrySchema.parse(req.body));
+  // RN-86: reenvio de um lançamento que já existe responde 200, com o lançamento original.
+  res.status('duplicate' in result ? 200 : 201).json(result);
 });
 
 entryRoutes.put('/:id', async (req, res) => {
