@@ -3,7 +3,8 @@
  * É só para o usuário reconhecer as próprias sessões: não serve para identificar ninguém.
  */
 export function describeDevice(userAgent: string | undefined): string {
-  const ua = userAgent ?? '';
+  // Um User-Agent real tem poucas centenas de caracteres; cortar limita o custo das buscas abaixo.
+  const ua = (userAgent ?? '').slice(0, 512);
   const system = systemOf(ua);
   const browser = browserOf(ua);
   if (!system && !browser) return 'Aparelho desconhecido';
@@ -28,8 +29,8 @@ function browserOf(ua: string): string | null {
   if (/SamsungBrowser\//.test(ua)) return 'Samsung Internet';
   if (/Firefox\/|FxiOS\//.test(ua)) return 'Firefox';
   if (/Chrome\/|CriOS\//.test(ua)) return 'Chrome';
-  if (/Version\/[\d.]+.*Safari\//.test(ua)) return 'Safari';
+  if (/Version\/\d/.test(ua) && /Safari\//.test(ua)) return 'Safari';
   // App instalado na tela de início do iPhone (PWA): o WebKit sem a marca do Safari.
-  if (/(iPhone|iPad).*AppleWebKit/.test(ua)) return 'App';
+  if (/iPhone|iPad/.test(ua) && /AppleWebKit/.test(ua)) return 'App';
   return null;
 }

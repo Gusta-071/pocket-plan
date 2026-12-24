@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const html = readFileSync('dist/web/index.html', 'utf8');
 const problems = [];
-for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
   if (!/\bsrc=/.test(match[1]) && match[2].trim() !== '') problems.push('script embutido no index.html');
 }
 if (/<style\b/i.test(html)) problems.push('<style> embutido no index.html');

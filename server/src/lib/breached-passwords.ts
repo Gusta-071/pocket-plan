@@ -25,6 +25,7 @@ export function suffixIsListed(rangeResponse: string, suffix: string): boolean {
  */
 export async function isPasswordBreached(password: string): Promise<boolean> {
   if (!breachCheckEnabled()) return false;
+  // SHA-1 aqui não guarda a senha: é o formato que o Pwned Passwords usa para a consulta anônima (só 5 caracteres saem).
   const hash = createHash('sha1').update(password).digest('hex').toUpperCase();
   const prefix = hash.slice(0, 5);
   try {
