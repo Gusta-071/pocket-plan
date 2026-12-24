@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { installmentAmounts, invoiceFor } from '../../../shared/invoice';
 import { addMonths, formatDate, maxEntryDate, MIN_ENTRY_DATE, today } from '../../../shared/period';
+import { useAuth } from '../auth/AuthContext';
 import { api } from '../lib/api';
+import { enqueueEntry, failureAction, newClientId } from '../lib/entryQueue';
 import { EXPENSE_CLASS_LABELS, EXPENSE_CLASSES, TYPE_LABELS, type Category, type CategoryType } from '../lib/categories';
 import { formatMoney } from '../lib/money';
 import type { Card, PaymentMethod } from '../lib/payments';
@@ -155,20 +157,42 @@ function FormSheet({
     setDraft((d) => ({ ...d, date, ...(!paidTouched && date && { paid: suggestedPaid(date) }) }));
   }
 
+  const { user } = useAuth();
+  // RN-86: o código do lançamento nasce com o formulário; salvar de novo (ou a fila reenviar) não duplica.
+  const [clientId] = useState(newClientId);
+
   const save = useSubmit(async () => {
     const isExpense = draft.type === 'EXPENSE';
-    const body = JSON.stringify({
+    const payload = {
       ...draft,
       description: draft.description?.trim() || null,
       paymentMethodId: isExpense ? draft.paymentMethodId : null,
       cardId: isExpense && isCredit ? draft.cardId : null,
       ...(parcelling && { installments: { count, mode: installments.mode } }),
-    });
-    const result =
-      mode.kind === 'edit'
-        ? await api<{ warning?: string }>(`/entries/${mode.entry.id}`, { method: 'PUT', body })
-        : await api<{ warning?: string }>('/entries', { method: 'POST', body });
-    onSaved(draft.date, result.warning);
+    };
+    if (mode.kind === 'edit') {
+      const result = await api<{ warning?: string }>(`/entries/${mode.entry.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      onSaved(draft.date, result.warning);
+      return;
+    }
+    const withCode = { ...payload, clientId };
+    try {
+      const result = await api<{ warning?: string }>('/entries', { method: 'POST', body: JSON.stringify(withCode) });
+      onSaved(draft.date, result.warning);
+    } catch (error) {
+      // RN-87: sem internet (ou servidor fora do ar), o lançamento fica na fila do aparelho.
+      if (!user || failureAction(error).kind !== 'retry') throw error;
+      const category = categories.find((c) => c.id === draft.categoryId)?.name ?? 'Lançamento';
+      enqueueEntry(user.id, {
+        clientId,
+        payload: withCode,
+        label: (payload.description ?? category) + (parcelling ? ` (${count} parcelas)` : ''),
+        amountCents: draft.amountCents,
+        type: draft.type,
+        date: draft.date,
+      });
+      onSaved(draft.date, 'Sem internet: o lançamento foi salvo neste aparelho e será enviado quando a conexão voltar.');
+    }
   });
 
   function changeType(type: CategoryType) {

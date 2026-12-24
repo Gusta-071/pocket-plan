@@ -22,6 +22,7 @@ As regras de negócio estão em [docs/REGRAS-DE-NEGOCIO.md](docs/REGRAS-DE-NEGOC
 | Orçamento e metas | Limite por categoria e por classe com alertas, meta de economia e meta de investimento |
 | Painel | Resultado, saldo acumulado, gastos do mês × a pagar no mês, metas, orçamento, gastos por categoria e por forma de pagamento, comparação com o mês anterior |
 | App no celular | Instalável na tela de início do iPhone e do Android (PWA), em tela cheia, sem loja |
+| Sem internet | Lançamentos novos ficam numa fila no aparelho e são enviados quando a conexão volta, sem duplicar |
 | Assistente | Lançar conversando ("paguei 45 no almoço"), com um modelo de linguagem local; nada é salvo sem confirmação |
 
 O que ficou para depois está em [Decisões adiadas](docs/REGRAS-DE-NEGOCIO.md#decisões-adiadas) e nas [issues abertas](https://github.com/Gusta-071/pocket-plan/issues).

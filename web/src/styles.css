@@ -1181,3 +1181,21 @@ li.destaque::after { border-radius: 12px; }
 .recovery-codes__actions { display: flex; gap: 8px; }
 .recovery-codes__actions .button { flex: 1; }
 .install-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+
+/* RN-87: situação da fila de lançamentos feitos sem internet, logo abaixo do topo */
+.queue-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 24px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: 0.85rem;
+}
+.queue-status__item--ok { color: var(--color-primary); }
+.queue-status__item--error { color: var(--color-danger); font-weight: 600; }
+.queue-status__actions { display: flex; gap: 12px; margin-left: auto; }
+.queue-item { align-items: flex-start; gap: 12px; }
+.queue-item__error { color: var(--color-danger); }
+.queue-item__actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }

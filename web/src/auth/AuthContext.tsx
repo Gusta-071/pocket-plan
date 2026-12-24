@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { forgetUser, rememberedUser, rememberUser } from '../lib/offlineCache';
 import { applyTheme, clearPendingTheme, currentTheme, hasPendingTheme, type Theme } from '../lib/theme';
 import type { PeriodNaming } from '../../../shared/period';
 
@@ -42,7 +43,14 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [user, setUserState] = useState<User | null | undefined>(undefined);
+
+  // RN-87: a conta fica guardada no aparelho para o app abrir sem internet; ao sair, é apagada.
+  const setUser = useCallback((next: User | null) => {
+    if (next) rememberUser(next);
+    else forgetUser();
+    setUserState(next);
+  }, []);
 
   // O tema salvo na conta vale em todos os aparelhos (RN-45). A exceção é o tema escolhido nas telas
   // de entrada: ao entrar, ele continua valendo e passa a ser o da conta.
@@ -68,11 +76,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     await api<{ user: User }>('/auth/me')
       .then(({ user }) => setUser(user))
-      .catch(() => setUser(null)); // sem sessão válida (RN-08)
-  }, []);
+      .catch((error: unknown) => {
+        // Sem conexão (RN-87): continua com a conta guardada no aparelho, se houver.
+        if (error instanceof ApiError && error.status === 0) {
+          setUserState((current) => current ?? rememberedUser<User>() ?? null);
+          return;
+        }
+        setUser(null); // sem sessão válida (RN-08)
+      });
+  }, [setUser]);
 
   useEffect(() => {
     void refresh();
+    // A conexão voltou: confere a sessão de novo (ela pode ter expirado enquanto o app estava sem internet).
+    const onOnline = () => void refresh();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string): Promise<LoginOutcome> => {
@@ -83,12 +102,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if ('twoFactorRequired' in result) return result;
     setUser(result.user);
     return null;
-  }, []);
+  }, [setUser]);
 
   const completeLogin = useCallback(async (challenge: string, code: string) => {
     const result = await api<{ user: User }>('/auth/login/code', { method: 'POST', body: JSON.stringify({ challenge, code }) });
     setUser(result.user);
-  }, []);
+  }, [setUser]);
 
   const register = useCallback(async (name: string, email: string, password: string) => {
     const result = await api<{ user: User }>('/auth/register', {
@@ -96,12 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ name, email, password }),
     });
     setUser(result.user); // RN-08b: já entra logado
-  }, []);
+  }, [setUser]);
 
   const logout = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' });
     setUser(null);
-  }, []);
+  }, [setUser]);
 
   return <AuthContext.Provider value={{ user, login, completeLogin, register, logout, refresh, setUser }}>{children}</AuthContext.Provider>;
 }

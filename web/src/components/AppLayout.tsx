@@ -3,6 +3,7 @@ import { useAuth, type User } from '../auth/AuthContext';
 import { Link, useLocation } from '../lib/router';
 import { useHighlight } from '../lib/useHighlight';
 import { NotificationBell } from './NotificationBell';
+import { QueueStatus } from './QueueStatus';
 import { ThemeToggle } from './ThemeToggle';
 
 const NAV_ITEMS = [
@@ -101,6 +102,7 @@ export function AppLayout({ user, children }: { user: User; children: ReactNode 
           </button>
         </span>
       </header>
+      <QueueStatus userId={user.id} />
       <main className="content">{children}</main>
     </div>
   );

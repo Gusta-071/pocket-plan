@@ -82,6 +82,8 @@ Faça estas conferências logo depois de publicar:
 
 Com o app publicado, abra o endereço no **Safari** do iPhone, toque em **Compartilhar → Adicionar à Tela de Início** e entre com a sua conta no app instalado. No Android, use o menu do Chrome → **Instalar app**. O passo a passo também está no app, em Ajustes → Instalar no celular.
 
+Para testar o modo sem internet (RN-87): com o app aberto, ative o modo avião, faça um lançamento (ele aparece com ⏳ em "Neste aparelho"), desative o modo avião e veja a faixa do topo mostrar "✓ 1 lançamento enviado".
+
 ## 7. Backup
 
 O Neon guarda o histórico do banco e permite restaurá-lo a um momento anterior. A janela de restauração do plano gratuito é curta, então confira o prazo atual no painel do Neon. Para ter uma cópia sua, com o Docker aberto, rode:

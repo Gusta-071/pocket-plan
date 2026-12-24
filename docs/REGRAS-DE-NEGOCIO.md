@@ -23,6 +23,7 @@ Este documento define as regras do domínio do Pocket Plan. Cada regra tem um id
 | Segurança da aplicação e das contas | RN-73 a RN-84f | Implementada |
 | Configurações da conta | RN-42 a RN-47a | Implementada |
 | Aplicativo no celular | RN-85 | Implementada |
+| Lançamentos sem internet | RN-86, RN-87 | Implementada (novos lançamentos; editar e excluir ainda exigem internet) |
 | Despesas compartilhadas | RN-58 a RN-65 | *Planejada* ([issue #25](https://github.com/Gusta-071/pocket-plan/issues/25)) |
 | Carteira de investimentos com rendimento | RN-35 a RN-41 | *Adiada* (ver Decisões adiadas) |
 
@@ -301,7 +302,14 @@ Regras para o app ficar acessível pela internet. As de RN-73 a RN-79 valem para
 
 ## Aplicativo no celular
 
-- **RN-85 — App instalável.** O Pocket Plan pode ser instalado na tela de início do celular, como um app (PWA), sem loja: no iPhone, pelo Safari, em Compartilhar → Adicionar à Tela de Início; no Android, pelo menu do Chrome. Instalado, ele abre em tela cheia, sem a barra do navegador, e respeita o entalhe e a barra inferior do iPhone. Os ajustes têm uma seção com esse passo a passo, que reconhece quando o app já está instalado. O app guarda no aparelho só os arquivos da interface, para abrir mais rápido; os dados financeiros nunca ficam guardados por ele e vêm sempre do servidor. O app instalado não compartilha o login com o navegador: a conta é acessada uma vez dentro dele.
+- **RN-85 — App instalável.** O Pocket Plan pode ser instalado na tela de início do celular, como um app (PWA), sem loja: no iPhone, pelo Safari, em Compartilhar → Adicionar à Tela de Início; no Android, pelo menu do Chrome. Instalado, ele abre em tela cheia, sem a barra do navegador, e respeita o entalhe e a barra inferior do iPhone. Os ajustes têm uma seção com esse passo a passo, que reconhece quando o app já está instalado. O app guarda no aparelho os arquivos da interface, para abrir mais rápido e sem internet; os dados financeiros vêm sempre do servidor e não ficam guardados, exceto os lançamentos feitos sem internet enquanto aguardam envio (RN-87). O app instalado não compartilha o login com o navegador: a conta é acessada uma vez dentro dele.
+- **RN-86 — Envio repetido não duplica.** Cada lançamento novo ganha, no aparelho, um código único no momento em que o formulário é aberto. O servidor guarda esse código junto do lançamento (na compra parcelada, na primeira parcela) e não aceita dois lançamentos da mesma conta com o mesmo código: se o mesmo envio chegar de novo (a conexão caiu antes da resposta, o botão foi tocado duas vezes, a fila reenviou), ele responde com o lançamento que já existe, sem gravar outro. O código é opcional: lançamentos sem ele são gravados normalmente.
+- **RN-87 — Lançamentos sem internet.** Sem conexão (ou com o servidor fora do ar), um lançamento novo não se perde: ele fica guardado neste aparelho, numa fila da conta, e é enviado sozinho quando houver chance: ao abrir o app, quando a internet volta e quando o app volta para a tela. No iPhone, o app fechado não envia nada; o envio acontece na próxima vez que ele for aberto.
+  - **O que aparece:** uma faixa logo abaixo do topo mostra quando o app está sem internet, quantos lançamentos aguardam envio (com "Enviar agora" e "Ver"), quantos foram recusados e, por alguns segundos, quantos acabaram de ser enviados. Na lista de lançamentos, os da fila aparecem em "Neste aparelho", com o sinal ⏳ aguardando envio ou ⚠ recusado. Ao serem enviados, passam a aparecer na lista normal, e as telas se atualizam.
+  - **Recusa:** se o servidor recusar um lançamento da fila pela regra (por exemplo, o cartão foi excluído em outro aparelho), ele fica marcado como recusado, com o motivo, e não volta a ser enviado sozinho. A pessoa pode tentar de novo ou descartar, em "Ver". Sem sessão válida, a fila espera a pessoa entrar de novo; não recusa nada.
+  - **O que fica no aparelho:** a fila (só até o envio); a conta, para o app abrir sem internet sem cair no login; e o mínimo para o formulário de lançamento funcionar: categorias, formas de pagamento e, dos cartões, só nome, cor e dias de fechamento e vencimento. Limites, saldos, totais e a lista de lançamentos não ficam guardados. Sem internet, o formulário não mostra o limite disponível do cartão; a regra do limite vale quando o lançamento chega ao servidor.
+  - **Ao sair da conta:** a conta e o catálogo são apagados do aparelho. A fila fica e é enviada quando a mesma conta entrar de novo.
+  - **Fora do alcance, por enquanto:** editar, excluir e marcar como pago exigem internet.
 
 ## Assistente com IA
 

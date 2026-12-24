@@ -209,9 +209,13 @@ model Entry {
   installmentId     Int?
   installment       Installment?   @relation(fields: [installmentId], references: [id], onDelete: Cascade)
   installmentNumber Int?
+  /// Código criado no aparelho ao lançar (RN-86): reenviar o mesmo lançamento não o duplica.
+  /// No parcelamento, fica na primeira parcela.
+  clientId          String?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
+  @@unique([userId, clientId])
   @@index([userId, date])
   @@index([categoryId])
   @@index([paymentMethodId])
