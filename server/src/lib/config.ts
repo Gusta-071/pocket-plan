@@ -3,7 +3,15 @@
  * para que os testes possam alterá-la.
  */
 
-export const isProduction = (): boolean => process.env.NODE_ENV === 'production';
+/**
+ * Produção: NODE_ENV=production, ou uma publicação da Vercel (produção ou prévia, ambas com HTTPS).
+ * Na Vercel, NODE_ENV não deve ser definido à mão: o build precisa das dependências de desenvolvimento.
+ */
+export function isProductionEnv(env: Record<string, string | undefined>): boolean {
+  return env.NODE_ENV === 'production' || env.VERCEL_ENV === 'production' || env.VERCEL_ENV === 'preview';
+}
+
+export const isProduction = (): boolean => isProductionEnv(process.env);
 
 /** Endereço da interface: usado nos links dos e-mails e na conferência da origem (RN-74). */
 export const appUrl = (): string => process.env.APP_URL ?? 'http://localhost:5173';
@@ -33,6 +41,15 @@ export function trustProxySetting(value: string | undefined = process.env.TRUST_
   if (trimmed === 'true') return true;
   if (/^\d+$/.test(trimmed)) return Number(trimmed);
   return trimmed;
+}
+
+/** Em produção, recusa iniciar com configuração insegura, listando o que falta (RN-78). */
+export function assertProductionConfig(env: Record<string, string | undefined> = process.env): void {
+  if (!isProductionEnv(env)) return;
+  const problems = productionConfigProblems(env);
+  if (problems.length > 0) {
+    throw new Error(`O Pocket Plan não pode iniciar em produção:\n${problems.map((problem) => `- ${problem}`).join('\n')}`);
+  }
 }
 
 /** O que impede o servidor de iniciar em produção (RN-78). Lista vazia: pode iniciar. */

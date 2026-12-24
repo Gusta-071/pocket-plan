@@ -7,14 +7,8 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#0f766e" />
     <title>Pocket Plan</title>
-    <script>
-      // Aplica o tema antes de desenhar a página, para não piscar claro → escuro (RN-45).
-      (function () {
-        var theme = localStorage.getItem('pp-theme') || 'SYSTEM';
-        var dark = theme === 'DARK' || (theme === 'SYSTEM' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      })();
-    </script>
+    <!-- Tema antes de desenhar a página (RN-45). Num arquivo próprio por causa da CSP (RN-73). -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

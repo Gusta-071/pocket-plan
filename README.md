@@ -46,6 +46,10 @@ Abra http://localhost:5173. O banco fica em `127.0.0.1:5433`, aceitando só cone
 - **Assistente:** usa um modelo local pelo [Ollama](https://ollama.com). Com o Ollama aberto, baixe o modelo uma vez com `ollama pull qwen2.5:1.5b-instruct`. Sem ele, o resto do app funciona e o assistente aparece desativado.
 - **Depois de um `git pull`** que traga migrations novas, rode `npm install`, `npm run db:deploy` e `npm run db:generate`.
 
+## Publicação
+
+O app roda online de graça na Vercel (interface e API) com o banco no Neon (PostgreSQL), os dois em São Paulo. O passo a passo, com as contas, as variáveis de ambiente e as conferências depois de publicar, está em [docs/PUBLICACAO.md](docs/PUBLICACAO.md).
+
 ## Testes
 
 ```sh
@@ -53,7 +57,7 @@ npm test          # só os testes
 npm run verify    # tipos da API e da interface + testes (o mesmo que o CI roda)
 ```
 
-São 347 testes automatizados, em dois níveis:
+São 348 testes automatizados, em dois níveis:
 
 - **Unidade, sem banco:** as regras mais delicadas ficam em funções puras — fatura e parcelas ([shared/invoice.ts](shared/invoice.ts)), período financeiro ([shared/period.ts](shared/period.ts)), orçamento ([budgets.core.ts](server/src/modules/budgets/budgets.core.ts)) e contas do mês ([bills.core.ts](server/src/modules/bills/bills.core.ts)). Os testes delas cobrem as fronteiras: compra no próprio dia do fechamento, meses curtos, virada de ano, alerta em exatamente 80%, divisão de centavos.
 - **API, com banco:** chamadas HTTP reais (Supertest) contra a aplicação, num banco PostgreSQL próprio (`pocket_plan_test`, no mesmo container), recriado a cada execução — não mexe nos seus dados. Cobrem as regras de ponta a ponta, o isolamento entre usuários (RN-04) e as validações.
@@ -98,7 +102,8 @@ web/src/
 prisma/
   schema.prisma         Modelo do banco (com as regras citadas nos comentários)
   migrations/           Histórico de mudanças do banco
-docs/                   Regras de negócio
+api/index.ts            Entrada da API na Vercel (o app Express como função)
+docs/                   Regras de negócio e guia de publicação
 ```
 
 ## Comandos

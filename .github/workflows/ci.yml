@@ -56,3 +56,6 @@ jobs:
 
       - name: Build da interface
         run: npm run build
+
+      - name: Conferir a interface contra a CSP
+        run: node scripts/check-csp.mjs

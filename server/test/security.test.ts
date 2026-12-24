@@ -1,7 +1,13 @@
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { parseAllowlist, productionConfigProblems, trustProxySetting } from '../src/lib/config.js';
+import {
+  assertProductionConfig,
+  isProductionEnv,
+  parseAllowlist,
+  productionConfigProblems,
+  trustProxySetting,
+} from '../src/lib/config.js';
 import { RATE_LIMITS, secondsUntilWindowEnds, windowStartOf } from '../src/lib/rate-limit.js';
 import { maskEmail } from '../src/lib/security-log.js';
 import { prisma } from '../src/lib/prisma.js';
@@ -265,6 +271,16 @@ describe('configuração obrigatória em produção (RN-78)', () => {
     expect(productionConfigProblems({ ...complete, BREACHED_PASSWORD_CHECK: 'off' })[0]).toMatch(/BREACHED_PASSWORD_CHECK/);
     expect(productionConfigProblems({ ...complete, ENCRYPTION_KEY: undefined })[0]).toMatch(/ENCRYPTION_KEY/);
     expect(productionConfigProblems({ ...complete, ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })[0]).toMatch(/ENCRYPTION_KEY/);
+  });
+
+  it('reconhece a produção também nas publicações da Vercel, e recusa iniciar sem a configuração', () => {
+    expect(isProductionEnv({ VERCEL_ENV: 'production' })).toBe(true);
+    expect(isProductionEnv({ VERCEL_ENV: 'preview' })).toBe(true);
+    expect(isProductionEnv({ VERCEL_ENV: 'development' })).toBe(false);
+    expect(isProductionEnv({})).toBe(false);
+    expect(() => assertProductionConfig({ VERCEL_ENV: 'production' })).toThrow(/não pode iniciar em produção/);
+    expect(() => assertProductionConfig({ ...complete, VERCEL_ENV: 'production' })).not.toThrow();
+    expect(() => assertProductionConfig({})).not.toThrow();
   });
 
   it('sem nada configurado, lista todos os problemas de uma vez', () => {
