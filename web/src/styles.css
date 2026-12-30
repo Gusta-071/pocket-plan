@@ -542,6 +542,7 @@ table.visually-hidden { display: block; }
 .filter-chip:active { transform: scale(0.97); }
 .filter-chip[aria-pressed='true'] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
 .filter-chip:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.search-period { margin: 0; text-align: center; font-weight: 600; }
 .filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; background: var(--color-track); font-size: 0.9rem; }
 .filter-bar > span { min-width: 0; overflow-wrap: anywhere; }
 .summary__label { display: inline-flex; align-items: center; gap: 6px; }

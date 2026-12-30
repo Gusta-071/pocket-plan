@@ -181,19 +181,35 @@ async function findOwned(userId: number, id: number) {
  */
 export async function listEntries(userId: number, query: z.infer<typeof listEntriesQuerySchema>) {
   const todayValue = today();
+  // RN-71b: o número vale com ou sem "#"; o texto, na descrição ou na categoria.
+  const numberSearch = query.q ? /^#?(\d{1,9})$/.exec(query.q) : null;
+  const search = query.q && {
+    OR: [
+      { description: { contains: query.q, mode: 'insensitive' as const } },
+      { category: { name: { contains: query.q, mode: 'insensitive' as const } } },
+      ...(numberSearch ? [{ number: Number(numberSearch[1]) }] : []),
+    ],
+  };
   const rows = await prisma.entry.findMany({
     where: {
       userId,
-      date: { gte: query.start, lte: query.end },
+      ...((query.start || query.end) && { date: { ...(query.start && { gte: query.start }), ...(query.end && { lte: query.end }) } }),
       // RN-71a: dentro de um filtro, basta ser um dos escolhidos; forma de pagamento e cartão contam como um filtro só.
       ...(query.type && { type: { in: query.type } }),
       ...(query.categoryId && { categoryId: { in: query.categoryId } }),
-      ...((query.paymentMethodId || query.cardId) && {
-        OR: [
-          ...(query.paymentMethodId ? [{ paymentMethodId: { in: query.paymentMethodId } }] : []),
-          ...(query.cardId ? [{ cardId: { in: query.cardId } }] : []),
-        ],
-      }),
+      AND: [
+        ...(query.paymentMethodId || query.cardId
+          ? [
+              {
+                OR: [
+                  ...(query.paymentMethodId ? [{ paymentMethodId: { in: query.paymentMethodId } }] : []),
+                  ...(query.cardId ? [{ cardId: { in: query.cardId } }] : []),
+                ],
+              },
+            ]
+          : []),
+        ...(search ? [search] : []),
+      ],
     },
     include: withInstallment,
     orderBy: [{ date: 'desc' }, { id: 'desc' }],

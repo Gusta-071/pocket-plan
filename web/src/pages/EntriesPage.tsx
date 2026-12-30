@@ -36,6 +36,12 @@ function dayHeading(date: string): string {
   return `${weekday} ${formatDate(date).slice(0, 5)}`;
 }
 
+/** Na busca (RN-71b), os resultados podem ser de qualquer ano: a data vai completa. */
+function fullDayHeading(date: string): string {
+  const { year, month, day } = parseDate(date);
+  return `${WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]} ${formatDate(date)}`;
+}
+
 /** Quantos períodos separam a data do período atual (para ir direto ao período de um lançamento). */
 function offsetOf(date: string, user: User): number {
   const target = parseDate(periodContaining(date, user.monthStartDay, user.periodNaming).start);
@@ -68,7 +74,8 @@ export function EntriesPage({ user }: { user: User }) {
 
   const load = useCallback(async () => {
     const request = ++lastRequest.current;
-    const params = new URLSearchParams({ start: period.start, end: period.end });
+    // RN-71b: a busca procura em todos os meses.
+    const params = new URLSearchParams(filters.search ? { q: filters.search } : { start: period.start, end: period.end });
     if (filters.types.length > 0) params.set('type', filters.types.join(','));
     if (filters.categoryIds.length > 0) params.set('categoryId', filters.categoryIds.join(','));
     if (filters.methodIds.length > 0) params.set('paymentMethodId', filters.methodIds.join(','));
@@ -90,10 +97,10 @@ export function EntriesPage({ user }: { user: User }) {
   useReloadOnQueueSent(load);
 
   // RN-87: o que ainda está só neste aparelho, no período e nos filtros escolhidos.
+  const searchText = filters.search.toLowerCase();
   const queued = queue.filter(
     (item) =>
-      item.date >= period.start &&
-      item.date <= period.end &&
+      (searchText ? item.label.toLowerCase().includes(searchText) : item.date >= period.start && item.date <= period.end) &&
       (filters.types.length === 0 || filters.types.includes(item.type)) &&
       (filters.categoryIds.length === 0 || filters.categoryIds.includes(Number(item.payload.categoryId))),
   );
@@ -103,6 +110,7 @@ export function EntriesPage({ user }: { user: User }) {
   /** RN-71a: resumo dos filtros em uso, para o aviso acima da lista. */
   function filterSummary(): string {
     const parts: string[] = [];
+    if (filters.search) parts.push(`“${filters.search}” em todos os meses`);
     if (type !== 'ALL') parts.push(type === 'INCOME' ? 'Receitas' : 'Despesas');
     const names = filters.categoryIds.map((id) => byId.get(id)?.name).filter(Boolean) as string[];
     if (names.length > 0) parts.push(names.length <= 2 ? names.join(', ') : `${names.length} categorias`);
@@ -121,7 +129,7 @@ export function EntriesPage({ user }: { user: User }) {
     setSheet(null);
     setNotice(warning ?? null);
     const target = offsetOf(date, user);
-    if (target !== offset) setOffset(target);
+    if (target !== offset && !filters.search) setOffset(target);
     else void load();
   }
 
@@ -163,7 +171,11 @@ export function EntriesPage({ user }: { user: User }) {
       <div className="page-header wide-header">
         <h1>Lançamentos</h1>
         <div className="wide-header__period">
-          <PeriodNav period={period} offset={offset} onChange={setOffset} />
+          {filters.search ? (
+            <p className="muted search-period">Buscando em todos os meses</p>
+          ) : (
+            <PeriodNav period={period} offset={offset} onChange={setOffset} />
+          )}
         </div>
       </div>
 
@@ -288,14 +300,14 @@ export function EntriesPage({ user }: { user: User }) {
 
           {data && groups.length === 0 && queued.length === 0 && (
             <div className="empty">
-              <p>Nenhum lançamento neste período{filterCount > 0 ? ' com esses filtros' : ''}.</p>
+              <p>{filters.search ? 'Nada encontrado com essa busca.' : `Nenhum lançamento neste período${filterCount > 0 ? ' com esses filtros' : ''}.`}</p>
               <p className="muted small">Toque em “+” para registrar uma receita ou despesa.</p>
             </div>
           )}
 
           {groups.map((group) => (
             <section key={group.date} className="day">
-              <h2 className="day__title">{dayHeading(group.date)}</h2>
+              <h2 className="day__title">{filters.search ? fullDayHeading(group.date) : dayHeading(group.date)}</h2>
               <ul className="list">
                 {group.entries.map((entry) => {
                   const category = byId.get(entry.categoryId);

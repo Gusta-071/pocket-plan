@@ -102,8 +102,11 @@ const idListSchema = z
 
 export const listEntriesQuerySchema = z
   .object({
-    start: dateSchema,
-    end: dateSchema,
+    // Sem busca, o intervalo é obrigatório; com ela, é opcional (RN-71b: procura em todos os meses).
+    start: dateSchema.optional(),
+    end: dateSchema.optional(),
+    // RN-71b: texto da descrição ou da categoria, ou o número do lançamento ("12" ou "#12").
+    q: z.string().trim().min(1, { error: 'Digite o que buscar.' }).max(60, { error: 'A busca pode ter até 60 caracteres.' }).optional(),
     // RN-71a: cada filtro aceita mais de um valor, separados por vírgula.
     type: z
       .string({ error: 'Filtro inválido.' })
@@ -115,7 +118,8 @@ export const listEntriesQuerySchema = z
     paymentMethodId: idListSchema.optional(),
     cardId: idListSchema.optional(),
   })
-  .refine((query) => query.start <= query.end, { error: 'O início deve ser antes do fim.' });
+  .refine((query) => query.q !== undefined || (query.start !== undefined && query.end !== undefined), { error: 'Informe o período.' })
+  .refine((query) => !query.start || !query.end || query.start <= query.end, { error: 'O início deve ser antes do fim.' });
 
 const TIMES_ERROR = `Informe de 1 a ${MAX_REPEAT} vezes.`;
 

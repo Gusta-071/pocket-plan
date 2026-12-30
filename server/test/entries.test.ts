@@ -263,6 +263,48 @@ describe('edição e exclusão (RN-24, RN-25)', () => {
   });
 });
 
+describe('busca (RN-71b)', () => {
+  beforeEach(async () => {
+    await create(expense({ description: 'Netflix', date: '2026-01-10' }));
+    await create(expense({ description: 'Mercado da esquina', date: '2026-11-10' }));
+    await create(expense({ description: null, date: '2026-06-01', categoryId: leisure }));
+    await create({ type: 'INCOME', amountCents: 500000, date: '2026-11-05', categoryId: salary, description: 'Salário' });
+  });
+  const search = async (q: string, extra = '') => (await list(`q=${encodeURIComponent(q)}${extra}`)).body as { entries: Entry[]; totals: { expensePaid: number; expensePending: number } };
+
+  it('procura na descrição em todos os meses, sem diferenciar maiúsculas', async () => {
+    expect((await search('netFLIX')).entries.map((e) => e.description)).toEqual(['Netflix']);
+    expect((await search('esquina')).entries).toHaveLength(1);
+  });
+
+  it('procura no nome da categoria', async () => {
+    expect((await search('lazer')).entries.map((e) => e.date)).toEqual(['2026-06-01']);
+  });
+
+  it('procura pelo número, com ou sem #', async () => {
+    expect((await search('2')).entries.map((e) => e.number)).toEqual([2]);
+    expect((await search('#3')).entries.map((e) => e.number)).toEqual([3]);
+  });
+
+  it('combina com os outros filtros e com o período, e os totais somam o que foi encontrado', async () => {
+    expect((await search('a', '&type=INCOME')).entries.map((e) => e.description)).toEqual(['Salário']);
+    expect((await search('netflix', '&start=2026-11-01&end=2026-11-30')).entries).toHaveLength(0);
+    const found = await search('netflix');
+    expect(found.totals.expensePaid + found.totals.expensePending).toBe(5000);
+  });
+
+  it('sem busca, o período é obrigatório; a busca tem de 1 a 60 caracteres', async () => {
+    expect((await list('type=INCOME')).status).toBe(400);
+    expect((await list('q=%20%20')).status).toBe(400);
+    expect((await list(`q=${'x'.repeat(61)}`)).status).toBe(400);
+  });
+
+  it('não acha lançamentos de outro usuário (RN-04)', async () => {
+    const other = await createVerifiedUser(app, 'outro@example.com');
+    expect((await list('q=netflix', other)).body.entries).toHaveLength(0);
+  });
+});
+
 describe('repetir mensalmente (RN-25b a RN-25d)', () => {
   it('cria cópias nos meses seguintes, no mesmo dia', async () => {
     const entry = (await create(expense({ date: '2026-11-10' }))).body.entry;
