@@ -39,6 +39,8 @@ describe('cabeçalhos de segurança (RN-73)', () => {
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['referrer-policy']).toBe('no-referrer');
     expect(response.headers['cache-control']).toBe('no-store');
+    // RN-73a: fora dos buscadores.
+    expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
     expect(response.headers['x-powered-by']).toBeUndefined();
   });
 

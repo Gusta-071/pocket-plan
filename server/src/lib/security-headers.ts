@@ -17,6 +17,8 @@ export const securityHeaders: RequestHandler = (_req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   // Dados financeiros: nem o navegador nem proxies no caminho devem guardar cópia.
   res.setHeader('Cache-Control', 'no-store');
+  // RN-73a: app privado, fora dos buscadores.
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   if (isProduction()) res.setHeader('Strict-Transport-Security', `max-age=${TWO_YEARS_SECONDS}; includeSubDomains`);
   next();
 };
