@@ -359,6 +359,7 @@ export function EntriesPage({ user }: { user: User }) {
                           <span className="list__label">{label}</span>
                           <span className="muted small">
                             {[
+                              `#${entry.number}`,
                               entry.description ? category?.name : null,
                               paymentLabel(entry, methods ?? [], cards ?? []),
                               entry.cardId !== null ? `fatura ${formatDate(entry.payDate).slice(0, 5)}` : null,

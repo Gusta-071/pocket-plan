@@ -16,10 +16,13 @@ export const entryDateSchema = dateSchema
     error: () => `A data pode ser no máximo ${formatDate(maxEntryDate())} (12 meses à frente).`,
   });
 
-/** RN-56: de 2 a 480 parcelas (40 anos, para caber um financiamento imobiliário). */
-export const MAX_INSTALLMENTS = 480;
+/** RN-56: de 2 a 120 parcelas. */
+export const MAX_INSTALLMENTS = 120;
 
-const INSTALLMENTS_ERROR = `Escolha de 2 a ${MAX_INSTALLMENTS} parcelas.`;
+/** RN-25b: de 1 a 120 repetições. */
+export const MAX_REPEAT = 120;
+
+const INSTALLMENTS_ERROR = `Informe de 2 a ${MAX_INSTALLMENTS} parcelas.`;
 
 /** RN-56: o valor informado é o total ou o de cada parcela; o outro é calculado. */
 export const installmentsSchema = z.object({
@@ -56,12 +59,26 @@ const entryFields = {
   cardId: z.number({ error: 'Escolha o cartão.' }).int().positive().nullish(),
 };
 
-export const entrySchema = z.object({
-  ...entryFields,
-  installments: installmentsSchema.optional(),
-  // RN-86: código do aparelho, para o reenvio não duplicar.
-  clientId: z.uuid({ error: 'Código do lançamento inválido.' }).optional(),
-});
+const MONTHS_ERROR = `Informe de 1 a ${MAX_REPEAT} meses.`;
+
+export const entrySchema = z
+  .object({
+    ...entryFields,
+    installments: installmentsSchema.optional(),
+    // RN-25b: por quantos meses o lançamento vale, contando o próprio mês. Sem o campo, 1 (sem repetição).
+    months: z
+      .number({ error: MONTHS_ERROR })
+      .int({ error: MONTHS_ERROR })
+      .min(1, { error: MONTHS_ERROR })
+      .max(MAX_REPEAT, { error: MONTHS_ERROR })
+      .optional(),
+    // RN-86: código do aparelho, para o reenvio não duplicar.
+    clientId: z.uuid({ error: 'Código do lançamento inválido.' }).optional(),
+  })
+  .refine((input) => !(input.installments && (input.months ?? 1) > 1), {
+    error: 'Escolha parcelar ou repetir, não os dois.',
+    path: ['months'],
+  });
 
 /**
  * Edição (RN-24). A data máxima de RN-23 é conferida no serviço, porque uma parcela pode estar
@@ -89,11 +106,14 @@ export const listEntriesQuerySchema = z
   })
   .refine((query) => query.start <= query.end, { error: 'O início deve ser antes do fim.' });
 
-/** RN-25b: de 1 a 12 repetições. */
+const TIMES_ERROR = `Informe de 1 a ${MAX_REPEAT} vezes.`;
+
+/** RN-25b: de 1 a 120 repetições. */
 export const repeatSchema = z.object({
-  times: z
-    .number({ error: 'Informe quantas vezes repetir.' })
-    .int({ error: 'Escolha de 1 a 12 vezes.' })
-    .min(1, { error: 'Escolha de 1 a 12 vezes.' })
-    .max(12, { error: 'Escolha de 1 a 12 vezes.' }),
+  times: z.number({ error: TIMES_ERROR }).int({ error: TIMES_ERROR }).min(1, { error: TIMES_ERROR }).max(MAX_REPEAT, { error: TIMES_ERROR }),
+});
+
+/** RN-25: numa repetição, excluir só este, este e os próximos, ou todos. */
+export const deleteQuerySchema = z.object({
+  scope: z.enum(['one', 'following', 'all'], { error: 'Escolha o que excluir.' }).default('one'),
 });

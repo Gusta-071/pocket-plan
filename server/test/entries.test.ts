@@ -14,13 +14,26 @@ let leisure: number; // despesa
 let salary: number; // receita
 let pix: number; // forma de pagamento (RN-67)
 
-type Entry = { id: number; type: string; amountCents: number; date: string; categoryId: number; description: string | null; paid: boolean; overdue: boolean };
+type Entry = {
+  id: number;
+  number: number;
+  type: string;
+  amountCents: number;
+  date: string;
+  categoryId: number;
+  description: string | null;
+  paid: boolean;
+  overdue: boolean;
+  series: { id: number; count: number } | null;
+};
 
 const create = (body: object, sessionCookie = cookie) => request(app).post('/api/entries').set('Cookie', sessionCookie).send(body);
 const update = (id: number, body: object, sessionCookie = cookie) =>
   request(app).put(`/api/entries/${id}`).set('Cookie', sessionCookie).send(body);
 const list = (query: string, sessionCookie = cookie) => request(app).get(`/api/entries?${query}`).set('Cookie', sessionCookie);
 const repeat = (id: number, times: number) => request(app).post(`/api/entries/${id}/repeat`).set('Cookie', cookie).send({ times });
+const remove = (id: number, scope?: string) => request(app).delete(`/api/entries/${id}${scope ? `?scope=${scope}` : ''}`).set('Cookie', cookie);
+const datesLeft = async () => (await prisma.entry.findMany({ orderBy: { date: 'asc' } })).map((e) => e.date);
 
 function expense(overrides: object = {}) {
   return { type: 'EXPENSE', amountCents: 5000, date: '2026-11-10', categoryId: food, description: 'Mercado', paymentMethodId: pix, ...overrides };
@@ -263,29 +276,165 @@ describe('repetir mensalmente (RN-25b a RN-25d)', () => {
     const [copy] = (await repeat(entry.id, 1)).body.entries;
 
     await update(entry.id, expense({ date: '2026-11-10', amountCents: 1 }));
-    await request(app).delete(`/api/entries/${entry.id}`).set('Cookie', cookie).expect(204);
+    await remove(entry.id).expect(204);
 
     const stored = await prisma.entry.findUniqueOrThrow({ where: { id: copy.id } });
     expect(stored.amountCents).toBe(5000);
   });
 
-  it('é tudo ou nada, e informa quantas repetições cabem (RN-25d)', async () => {
-    const date = addMonths(today(), 10);
-    const entry = (await create(expense({ date }))).body.entry;
-
-    const response = await repeat(entry.id, 5);
-    expect(response.status).toBe(400);
-    expect(response.body.error.code).toBe('REPEAT_LIMIT');
-    expect(response.body.error.message).toContain('Só é possível repetir 2 vezes');
-    expect(await prisma.entry.count()).toBe(1);
-
-    expect((await repeat(entry.id, 2)).status).toBe(201);
+  it('as cópias podem passar do limite de 12 meses (RN-23), e a cópia distante pode ser editada', async () => {
+    const entry = (await create(expense({ date: addMonths(today(), 10) }))).body.entry;
+    const copies: Entry[] = (await repeat(entry.id, 5)).body.entries;
+    expect(copies).toHaveLength(5);
+    const last = copies.at(-1)!;
+    expect(last.date > maxEntryDate()).toBe(true);
+    expect((await update(last.id, expense({ date: last.date, amountCents: 777 }))).status).toBe(200);
   });
 
-  it('aceita de 1 a 12 repetições', async () => {
+  it('aceita de 1 a 120 repetições, só números inteiros', async () => {
     const entry = (await create(expense({ date: '2026-01-10' }))).body.entry;
-    expect((await repeat(entry.id, 0)).status).toBe(400);
-    expect((await repeat(entry.id, 13)).status).toBe(400);
+    for (const times of [0, -1, 1.5, 121]) expect((await repeat(entry.id, times)).status).toBe(400);
+    expect(await prisma.entry.count()).toBe(1);
+    expect((await repeat(entry.id, 120)).status).toBe(201);
+    expect(await prisma.entry.count()).toBe(121);
+  });
+
+  it('repetir de novo acrescenta as cópias à mesma repetição (RN-25c)', async () => {
+    const entry = (await create(expense({ date: '2026-01-10' }))).body.entry;
+    const first: Entry[] = (await repeat(entry.id, 2)).body.entries;
+    const again: Entry[] = (await repeat(first.at(-1)!.id, 2)).body.entries;
+
+    const seriesId = first[0]!.series!.id;
+    expect(again.every((e) => e.series?.id === seriesId)).toBe(true);
+    expect(again.at(-1)!.series!.count).toBe(5);
+    expect(new Set((await prisma.entry.findMany()).map((e) => e.seriesId))).toEqual(new Set([seriesId]));
+  });
+});
+
+describe('repetir ao criar (RN-25b)', () => {
+  it('cria o lançamento e as cópias dos meses seguintes, agrupados', async () => {
+    const response = await create(expense({ date: '2026-01-31', months: 4 }));
+    expect(response.status).toBe(201);
+    const entries: Entry[] = response.body.entries;
+    expect(entries.map((e) => e.date)).toEqual(['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
+    expect(response.body.entry.id).toBe(entries[0]!.id);
+    expect(entries.every((e) => e.series?.count === 4 && e.series.id === entries[0]!.series!.id)).toBe(true);
+  });
+
+  it('o primeiro segue o check; as cópias, a sugestão pela data (RN-22)', async () => {
+    const entries: Entry[] = (await create(expense({ date: addMonths(today(), -1), paid: false, months: 3 }))).body.entries;
+    expect(entries.map((e) => e.paid)).toEqual([false, true, false]);
+  });
+
+  it('sem o campo, ou com 1, não repete', async () => {
+    expect((await create(expense())).body.entry.series).toBeNull();
+    const one = await create(expense({ months: 1 }));
+    expect(one.status).toBe(201);
+    expect(one.body.entry.series).toBeNull();
+    expect(await prisma.series.count()).toBe(0);
+  });
+
+  it('aceita de 1 a 120 meses, só números inteiros, e não junto com o parcelamento', async () => {
+    for (const months of [0, -2, 2.5, 121]) expect((await create(expense({ months }))).status).toBe(400);
+    const both = await create(expense({ months: 3, installments: { count: 3, mode: 'TOTAL' } }));
+    expect(both.status).toBe(400);
+    expect(await prisma.entry.count()).toBe(0);
+    expect((await create(expense({ months: 120 }))).status).toBe(201);
+    expect(await prisma.entry.count()).toBe(120);
+  });
+
+  it('o primeiro segue o limite de 12 meses (RN-23)', async () => {
+    expect((await create(expense({ date: addMonths(maxEntryDate(), 1), months: 2 }))).status).toBe(400);
+  });
+
+  it('reenviar o mesmo código não duplica (RN-86)', async () => {
+    const body = expense({ months: 3, clientId: '6f1c2b8e-4a7d-4c1e-9f3a-2b5d8e7c1a90' });
+    expect((await create(body)).status).toBe(201);
+    expect((await create(body)).status).toBe(200);
+    expect(await prisma.entry.count()).toBe(3);
+  });
+});
+
+describe('excluir numa repetição (RN-25)', () => {
+  async function series() {
+    return (await create(expense({ date: '2026-01-10', months: 4 }))).body.entries as Entry[];
+  }
+
+  it('só este: as outras ficam', async () => {
+    const entries = await series();
+    await remove(entries[1]!.id, 'one').expect(204);
+    expect(await datesLeft()).toEqual(['2026-01-10', '2026-03-10', '2026-04-10']);
+  });
+
+  it('este e os próximos', async () => {
+    const entries = await series();
+    await remove(entries[2]!.id, 'following').expect(204);
+    expect(await datesLeft()).toEqual(['2026-01-10', '2026-02-10']);
+  });
+
+  it('todos, e a repetição deixa de existir', async () => {
+    const entries = await series();
+    await remove(entries[2]!.id, 'all').expect(204);
+    expect(await prisma.entry.count()).toBe(0);
+    expect(await prisma.series.count()).toBe(0);
+  });
+
+  it('sem a opção, exclui só este', async () => {
+    const entries = await series();
+    await remove(entries[0]!.id).expect(204);
+    expect(await prisma.entry.count()).toBe(3);
+  });
+
+  it('um lançamento avulso ignora a opção', async () => {
+    const lone = (await create(expense())).body.entry;
+    const other = (await create(expense())).body.entry;
+    await remove(lone.id, 'all').expect(204);
+    expect((await prisma.entry.findMany()).map((e) => e.id)).toEqual([other.id]);
+  });
+
+  it('não mexe nos lançamentos de outro usuário (RN-04)', async () => {
+    const entries = await series();
+    const other = await createVerifiedUser(app, 'outro@example.com');
+    expect((await request(app).delete(`/api/entries/${entries[0]!.id}?scope=all`).set('Cookie', other)).status).toBe(404);
+    expect(await prisma.entry.count()).toBe(4);
+  });
+
+  it('opção inválida é recusada', async () => {
+    const entries = await series();
+    expect((await remove(entries[0]!.id, 'tudo')).status).toBe(400);
+  });
+});
+
+describe('número do lançamento (RN-19a)', () => {
+  it('é sequencial por usuário, inclusive nas parcelas e repetições, e não é reaproveitado', async () => {
+    const a = (await create(expense())).body.entry as Entry;
+    const b = (await create(expense())).body.entry as Entry;
+    expect([a.number, b.number]).toEqual([1, 2]);
+
+    const parcels: Entry[] = (await create(expense({ installments: { count: 3, mode: 'TOTAL' } }))).body.entries;
+    expect(parcels.map((e) => e.number)).toEqual([3, 4, 5]);
+    const copies: Entry[] = (await repeat(a.id, 2)).body.entries;
+    expect(copies.map((e) => e.number)).toEqual([6, 7]);
+
+    await remove(copies[1]!.id).expect(204);
+    expect((await create(expense())).body.entry.number).toBe(8);
+
+    // Outro usuário começa do 1.
+    const other = await createVerifiedUser(app, 'outro@example.com');
+    const otherFood = await categoryId('Alimentação', other);
+    const otherPix = await paymentMethodIdOf(app, other);
+    expect((await create(expense({ categoryId: otherFood, paymentMethodId: otherPix }), other)).body.entry.number).toBe(1);
+  });
+
+  it('não muda com a edição', async () => {
+    const entry = (await create(expense())).body.entry as Entry;
+    expect((await update(entry.id, expense({ amountCents: 1 }))).body.entry.number).toBe(entry.number);
+  });
+
+  it('aparece na lista', async () => {
+    await create(expense({ date: '2026-11-10' }));
+    const entries: Entry[] = (await list('start=2026-11-01&end=2026-11-30')).body.entries;
+    expect(entries[0]!.number).toBe(1);
   });
 });
 

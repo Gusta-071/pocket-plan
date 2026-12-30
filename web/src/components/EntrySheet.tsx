@@ -15,6 +15,8 @@ import { Sheet } from './Sheet';
 
 export type Entry = {
   id: number;
+  /** RN-19a: número do lançamento, sequencial por usuário. */
+  number: number;
   type: CategoryType;
   amountCents: number;
   date: string;
@@ -32,9 +34,25 @@ export type Entry = {
   payDate: string;
   /** RN-56: "parcela número de total". */
   installment: { id: number; number: number; count: number } | null;
+  /** RN-25c: repetição a que pertence, com quantos lançamentos ela tem. */
+  series: { id: number; count: number } | null;
 };
 
-type Draft = Omit<Entry, 'id' | 'overdue' | 'payDate' | 'installment'>;
+type Draft = Omit<Entry, 'id' | 'number' | 'overdue' | 'payDate' | 'installment' | 'series'>;
+
+/** RN-25b, RN-56: limite de repetições e de parcelas. */
+export const MAX_COUNT = 120;
+
+/** Quantidade digitada: vazio vale 1; só inteiros de 1 a 120. Inválida, `null`. */
+export function parseCount(value: string): number | null {
+  const text = value.trim();
+  if (text === '') return 1;
+  if (!/^\d+$/.test(text)) return null;
+  const count = Number(text);
+  return count >= 1 && count <= MAX_COUNT ? count : null;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Descrição com a indicação da parcela (RN-56): "Geladeira (3/10)". */
 export function entryLabel(entry: Entry, fallback: string): string {
@@ -132,15 +150,23 @@ function FormSheet({
   const [draft, setDraft] = useState<Draft>(() => initialDraft(mode, categories, methods, cards));
   const original = mode.kind === 'edit' ? mode.entry : null;
   // RN-56: parcelar só na criação; a parcela editada vale para todas (RN-56a).
-  const [installments, setInstallments] = useState<{ enabled: boolean; count: string; mode: 'TOTAL' | 'INSTALLMENT' }>({
-    enabled: false,
-    count: '2',
-    mode: 'TOTAL',
-  });
+  const [installments, setInstallments] = useState<{ count: string; mode: 'TOTAL' | 'INSTALLMENT' }>({ count: '', mode: 'TOTAL' });
   const parcel = original?.installment ?? null;
-  const count = Number(installments.count);
-  const validCount = Number.isInteger(count) && count >= 2 && count <= 480;
-  const parcelling = mode.kind === 'create' && draft.type === 'EXPENSE' && installments.enabled;
+  const canParcel = mode.kind === 'create' && draft.type === 'EXPENSE';
+  const parsedCount = canParcel ? parseCount(installments.count) : 1;
+  const count = parsedCount ?? 1;
+  const parcelling = canParcel && count > 1;
+  // RN-25b: repetir ao criar (e ao duplicar), por quantos meses o lançamento vale, contando o próprio.
+  const [monthsText, setMonthsText] = useState('');
+  const canRepeat = mode.kind !== 'edit';
+  const parsedMonths = canRepeat ? parseCount(monthsText) : 1;
+  const months = parsedMonths ?? 1;
+  const repeating = canRepeat && months > 1;
+  const countErrors: Record<string, string> = {
+    ...(parsedCount === null && { 'installments.count': `Informe de 1 a ${MAX_COUNT} parcelas, só números.` }),
+    ...(parsedMonths === null && { months: `Informe de 1 a ${MAX_COUNT} meses, só números.` }),
+    ...(parcelling && repeating && { months: 'Escolha parcelar ou repetir, não os dois.' }),
+  };
   // RN-70 e RN-57: na edição, a despesa antiga mantém a "Não informada" e o cartão arquivado.
   const methodOptions = methods.filter((m) => m.selectable || m.id === original?.paymentMethodId);
   const cardOptions = cards.filter((c) => !c.archived || c.id === original?.cardId);
@@ -172,11 +198,14 @@ function FormSheet({
       if (!methods.some((m) => m.id === draft.paymentMethodId && m.selectable)) problems.push({ path: 'paymentMethodId', message: 'Escolha a forma de pagamento.' });
       else if (isCredit && !cardOptions.some((c) => c.id === draft.cardId)) problems.push({ path: 'cardId', message: 'Escolha o cartão usado na compra.' });
     }
-    if (parcelling && !validCount) problems.push({ path: 'installments.count', message: 'Escolha de 2 a 480 parcelas.' });
     return problems;
   }
 
   const save = useSubmit(async () => {
+    if (Object.keys(countErrors).length > 0) {
+      const fields = Object.entries(countErrors).map(([path, message]) => ({ path, message }));
+      throw new ApiError(400, { error: { code: 'VALIDATION_ERROR', message: 'Confira os campos.', fields } });
+    }
     const isExpense = draft.type === 'EXPENSE';
     const payload = {
       ...draft,
@@ -184,6 +213,7 @@ function FormSheet({
       paymentMethodId: isExpense ? draft.paymentMethodId : null,
       cardId: isExpense && isCredit ? draft.cardId : null,
       ...(parcelling && { installments: { count, mode: installments.mode } }),
+      ...(repeating && { months }),
     };
     if (mode.kind === 'edit') {
       const result = await api<{ warning?: string }>(`/entries/${mode.entry.id}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -204,7 +234,7 @@ function FormSheet({
       enqueueEntry(user.id, {
         clientId,
         payload: withCode,
-        label: (payload.description ?? category) + (parcelling ? ` (${count} parcelas)` : ''),
+        label: (payload.description ?? category) + (parcelling ? ` (${count} parcelas)` : repeating ? ` (${months} meses)` : ''),
         amountCents: draft.amountCents,
         type: draft.type,
         date: draft.date,
@@ -220,7 +250,7 @@ function FormSheet({
   }
 
   const title =
-    mode.kind === 'edit' ? 'Editar lançamento' : mode.kind === 'duplicate' ? 'Duplicar lançamento' : 'Novo lançamento';
+    mode.kind === 'edit' ? `Lançamento #${mode.entry.number}` : mode.kind === 'duplicate' ? `Duplicar o #${mode.entry.number}` : 'Novo lançamento';
 
   return (
     <Sheet title={title} onClose={onClose}>
@@ -261,13 +291,13 @@ function FormSheet({
           error={save.fieldErrors.amountCents}
         />
 
-        {mode.kind === 'create' && draft.type === 'EXPENSE' && (
+        {canParcel && (
           <InstallmentFields
             value={installments}
             onChange={setInstallments}
             amountCents={draft.amountCents}
-            error={save.fieldErrors['installments.count']}
-            valid={validCount}
+            count={parsedCount}
+            error={countErrors['installments.count'] ?? save.fieldErrors['installments.count']}
           />
         )}
 
@@ -291,6 +321,24 @@ function FormSheet({
           onChange={(e) => changeDate(e.target.value)}
           error={save.fieldErrors.date}
         />
+
+        {canRepeat && (
+          <Field
+            label="Repetir por quantos meses"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="off"
+            placeholder="1"
+            value={monthsText}
+            onChange={(e) => setMonthsText(e.target.value)}
+            hint={
+              repeating && draft.date
+                ? `${plural(months, 'lançamento', 'lançamentos')}, de ${formatDate(draft.date)} a ${formatDate(addMonths(draft.date, months - 1))}, no mesmo dia de cada mês.`
+                : 'Vazio ou 1: só este mês. De 2 a 120: cria uma cópia em cada mês seguinte.'
+            }
+            error={countErrors.months ?? save.fieldErrors.months}
+          />
+        )}
 
         {/* RN-54: no cartão, o check é o da fatura. */}
         {!isCredit && (
@@ -418,9 +466,15 @@ function FormSheet({
 
 /** RN-25b a RN-25d */
 function RepeatSheet({ entry, onBack, onClose, onDone }: { entry: Entry; onBack: () => void; onClose: () => void; onDone: () => void }) {
-  const [times, setTimes] = useState(1);
+  const [text, setText] = useState('');
+  const parsed = parseCount(text);
+  const times = parsed ?? 1;
   const dates = Array.from({ length: times }, (_, i) => addMonths(entry.date, i + 1));
+  const shown = dates.length <= 4 ? dates.map(formatDate).join(', ') : `${dates.slice(0, 3).map(formatDate).join(', ')} … ${formatDate(dates.at(-1)!)}`;
   const repeat = useSubmit(async () => {
+    if (parsed === null) {
+      throw new ApiError(400, { error: { code: 'VALIDATION_ERROR', message: 'Confira os campos.', fields: [{ path: 'times', message: `Informe de 1 a ${MAX_COUNT} vezes, só números.` }] } });
+    }
     await api(`/entries/${entry.id}/repeat`, { method: 'POST', body: JSON.stringify({ times }) });
     onDone();
   });
@@ -428,22 +482,22 @@ function RepeatSheet({ entry, onBack, onClose, onDone }: { entry: Entry; onBack:
   return (
     <Sheet title="Repetir nos próximos meses" onClose={onClose}>
       <p className="muted small">
-        Cria cópias de {formatMoney(entry.amountCents)} no mesmo dia dos meses seguintes. Cada cópia é independente: editar
-        ou excluir uma não muda as outras.
+        Cria cópias de {formatMoney(entry.amountCents)} no mesmo dia dos meses seguintes. Editar uma cópia não muda as outras; ao
+        excluir, dá para excluir todas de uma vez.
       </p>
-      {(repeat.error || repeat.fieldErrors.times) && <Alert kind="error">{repeat.error ?? repeat.fieldErrors.times}</Alert>}
-      <form className="form" onSubmit={repeat.onSubmit}>
-        <div className="field">
-          <label htmlFor="repeat-times">Quantas vezes</label>
-          <select id="repeat-times" value={times} onChange={(e) => setTimes(Number(e.target.value))}>
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n} {n === 1 ? 'vez' : 'vezes'}
-              </option>
-            ))}
-          </select>
-        </div>
-        <p className="preview small">Datas: {dates.map(formatDate).join(', ')}</p>
+      {repeat.error && <Alert kind="error">{repeat.error}</Alert>}
+      <form className="form" onSubmit={repeat.onSubmit} noValidate>
+        <Field
+          label="Quantas vezes"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="off"
+          placeholder="1"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          error={parsed === null ? `Informe de 1 a ${MAX_COUNT} vezes, só números.` : repeat.fieldErrors.times}
+        />
+        {parsed !== null && <p className="preview small">Datas: {shown}</p>}
         <button className="button" type="submit" disabled={repeat.submitting}>
           {repeat.submitting ? 'Criando…' : `Criar ${times} ${times === 1 ? 'cópia' : 'cópias'}`}
         </button>
@@ -455,12 +509,21 @@ function RepeatSheet({ entry, onBack, onClose, onDone }: { entry: Entry; onBack:
   );
 }
 
-/** RN-25 */
+type DeleteScope = 'one' | 'following' | 'all';
+
+/** RN-25: numa repetição, só este, este e os próximos, ou todos. */
 function DeleteSheet({ entry, onBack, onClose, onDone }: { entry: Entry; onBack: () => void; onClose: () => void; onDone: () => void }) {
+  const inSeries = !entry.installment && entry.series !== null && entry.series.count > 1;
+  const [scope, setScope] = useState<DeleteScope>('one');
   const remove = useSubmit(async () => {
-    await api(`/entries/${entry.id}`, { method: 'DELETE' });
+    await api(`/entries/${entry.id}${inSeries ? `?scope=${scope}` : ''}`, { method: 'DELETE' });
     onDone();
   });
+  const scopes: [DeleteScope, string][] = [
+    ['one', 'Só este'],
+    ['following', 'Este e os próximos'],
+    ['all', `Todos os ${entry.series?.count ?? 0} da repetição`],
+  ];
 
   return (
     <Sheet title="Excluir lançamento" onClose={onClose}>
@@ -474,11 +537,23 @@ function DeleteSheet({ entry, onBack, onClose, onDone }: { entry: Entry; onBack:
             </>
           ) : (
             <>
-              Excluir {TYPE_LABELS[entry.type].singular} de <strong>{formatMoney(entry.amountCents)}</strong> em {formatDate(entry.date)}?
-              Essa ação não pode ser desfeita.
+              Excluir {TYPE_LABELS[entry.type].singular} #{entry.number} de <strong>{formatMoney(entry.amountCents)}</strong> em{' '}
+              {formatDate(entry.date)}? Essa ação não pode ser desfeita.
             </>
           )}
         </p>
+        {inSeries && (
+          <div className="field">
+            <span className="muted small">Este lançamento faz parte de uma repetição. O que excluir?</span>
+            <div className="segmented segmented--stack" role="radiogroup" aria-label="O que excluir">
+              {scopes.map(([value, label]) => (
+                <button key={value} type="button" role="radio" aria-checked={scope === value} className="segmented__option" onClick={() => setScope(value)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <button className="button button--danger" type="submit" disabled={remove.submitting}>
           {remove.submitting ? 'Excluindo…' : 'Excluir'}
         </button>
@@ -512,44 +587,39 @@ function CategoryOptions({ categories }: { categories: Category[] }) {
   );
 }
 
-/** RN-56: parcelar a despesa. O usuário informa a parcela ou o total, e o outro é calculado. */
+/** RN-56: parcelar a despesa. O usuário digita o número de parcelas e informa a parcela ou o total; o outro é calculado. */
 function InstallmentFields({
   value,
   onChange,
   amountCents,
+  count,
   error,
-  valid,
 }: {
-  value: { enabled: boolean; count: string; mode: 'TOTAL' | 'INSTALLMENT' };
-  onChange: (value: { enabled: boolean; count: string; mode: 'TOTAL' | 'INSTALLMENT' }) => void;
+  value: { count: string; mode: 'TOTAL' | 'INSTALLMENT' };
+  onChange: (value: { count: string; mode: 'TOTAL' | 'INSTALLMENT' }) => void;
   amountCents: number;
+  /** Número de parcelas já conferido; `null` se inválido. */
+  count: number | null;
   error?: string;
-  valid: boolean;
 }) {
-  const count = Number(value.count);
-  const amounts = value.enabled && valid && amountCents > 0 ? installmentAmounts(amountCents, count, value.mode) : null;
+  const parcelling = count !== null && count > 1;
+  const amounts = parcelling && amountCents > 0 ? installmentAmounts(amountCents, count, value.mode) : null;
   const total = amounts?.reduce((sum, a) => sum + a, 0) ?? 0;
   return (
     <div className="installments">
-      <label className="choice">
-        <input type="checkbox" checked={value.enabled} onChange={(e) => onChange({ ...value, enabled: e.target.checked })} />
-        <span>
-          <strong>Parcelado</strong>
-          <span className="muted small">Cria uma parcela por mês, ligadas entre si.</span>
-        </span>
-      </label>
-      {value.enabled && (
+      <Field
+        label="Parcelas"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        autoComplete="off"
+        placeholder="1"
+        value={value.count}
+        onChange={(e) => onChange({ ...value, count: e.target.value })}
+        hint="Vazio ou 1: à vista. De 2 a 120: uma parcela por mês, ligadas entre si."
+        error={error}
+      />
+      {parcelling && (
         <div className="installments__fields">
-          <Field
-            label="Número de parcelas"
-            type="number"
-            inputMode="numeric"
-            min={2}
-            max={480}
-            value={value.count}
-            onChange={(e) => onChange({ ...value, count: e.target.value })}
-            error={error ?? (valid ? undefined : 'Escolha de 2 a 480 parcelas.')}
-          />
           <div className="segmented" role="radiogroup" aria-label="O valor informado é">
             {(
               [

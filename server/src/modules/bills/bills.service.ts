@@ -1,9 +1,9 @@
 import { periodContaining, today, type PeriodNaming } from '../../../../shared/period.js';
 import { prisma } from '../../lib/prisma.js';
-import { toPublicEntry } from '../entries/entries.service.js';
+import { entryInclude, toPublicEntry } from '../entries/entries.service.js';
 import { buildChecklist, groupInvoices } from './bills.core.js';
 
-const withInstallment = { installment: { select: { count: true } } } as const;
+const withInstallment = entryInclude;
 
 /**
  * Contas do mês (RN-50 a RN-50d) do período que contém `date`, pela data de pagamento (RN-52a):

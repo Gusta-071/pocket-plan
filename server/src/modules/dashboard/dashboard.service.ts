@@ -3,7 +3,7 @@ import { prisma } from '../../lib/prisma.js';
 import { budgetUsage, investmentGoalProgress, LIMITED_CLASSES, savingsGoalProgress } from '../budgets/budgets.core.js';
 import { effectiveBudgets, loadBudgetRows } from '../budgets/budgets.service.js';
 import { buildChecklist, groupInvoices } from '../bills/bills.core.js';
-import { toPublicEntry } from '../entries/entries.service.js';
+import { entryInclude, toPublicEntry } from '../entries/entries.service.js';
 import { EXPENSE_CLASSES } from '../categories/categories.constants.js';
 
 /** Quantos períodos aparecem no gráfico de evolução, contando o escolhido. */
@@ -53,7 +53,7 @@ export async function getDashboard(userId: number, date: string) {
   // O que vence no período, pela data de pagamento (RN-52a): resultado, a pagar e contas.
   const payRows = await prisma.entry.findMany({
     where: { userId, payDate: { gte: period.start, lte: period.end } },
-    include: { installment: { select: { count: true } } },
+    include: entryInclude,
   });
 
   // RN-26, RN-27: o dinheiro que entra e sai no período.
@@ -201,7 +201,7 @@ export async function getDashboard(userId: number, date: string) {
 
   // Contas atrasadas (de qualquer período) e as pendentes dos próximos dias, pela data de pagamento,
   // com as compras no cartão agrupadas em faturas (RN-22a, RN-50, RN-50d).
-  const withInstallment = { installment: { select: { count: true } } } as const;
+  const withInstallment = entryInclude;
   const [overdueRows, upcomingRows] = await Promise.all([
     prisma.entry.findMany({ where: { userId, paid: false, payDate: { lt: todayValue } }, include: withInstallment }),
     prisma.entry.findMany({

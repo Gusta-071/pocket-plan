@@ -193,7 +193,9 @@ async function main() {
     row.payDate = payDateOf(row.date, row.cardId);
     if (row.cardId !== null) row.paid = row.payDate < todayValue;
   }
-  await prisma.entry.createMany({ data: rows });
+  // RN-19a: números seguidos, na ordem de criação.
+  let nextNumber = 1;
+  await prisma.entry.createMany({ data: rows.map((row) => ({ ...row, number: nextNumber++ })) });
 
   // Parcelamentos (RN-56): uma geladeira em 10x no cartão e um notebook em 12x no boleto, com juros.
   const installment = async (opts: { description: string; category: string; first: string; count: number; amountCents: number; mode: 'TOTAL' | 'INSTALLMENT'; method: Payment['method']; card?: Payment['card'] }) => {
@@ -216,12 +218,14 @@ async function main() {
           paid: payDate < todayValue,
           installmentId: group.id,
           installmentNumber: i + 1,
+          number: nextNumber++,
         };
       }),
     });
   };
   await installment({ description: 'Geladeira', category: 'Compras', first: toDateString(now.year, now.month - 3, 14), count: 10, amountCents: 459000, mode: 'TOTAL', method: 'CREDIT', card: 'main' });
   await installment({ description: 'Notebook', category: 'Educação', first: toDateString(now.year, now.month - 1, 8), count: 12, amountCents: 32990, mode: 'INSTALLMENT', method: 'BOLETO' });
+  await prisma.user.update({ where: { id: user.id }, data: { lastEntryNumber: nextNumber - 1 } });
 
   // Orçamento e metas (RN-29 a RN-34), valendo desde o primeiro mês da demonstração.
   // Lazer recebe um limite apertado, e Alimentação um perto do limite, para mostrar os alertas.
