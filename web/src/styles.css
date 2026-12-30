@@ -430,6 +430,7 @@ table.visually-hidden { display: block; }
   color: var(--color-primary);
   font-size: 0.75rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 .badge--danger { background: var(--color-danger-bg); color: var(--color-danger); }
 

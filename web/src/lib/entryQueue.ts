@@ -2,14 +2,25 @@ import { useSyncExternalStore } from 'react';
 import { api, ApiError } from './api';
 
 /**
- * Fila de lançamentos feitos sem internet (RN-87). Fica guardada no aparelho, por conta, e é enviada
- * sozinha quando a conexão volta. Cada item leva o código do aparelho (RN-86): reenviar não duplica.
+ * Fila do que foi feito sem internet (RN-87, RN-87a): lançamentos novos e mudanças em lançamentos que já existem.
+ * Fica guardada no aparelho, por conta, e é enviada sozinha, na ordem, quando a conexão volta.
+ * Cada lançamento novo leva o código do aparelho (RN-86): reenviar não duplica.
  */
 
+/** create: lançamento novo; update: edição (RN-24); paid: check pela lista (RN-22b); delete: exclusão (RN-25). */
+export type QueuedOp = 'create' | 'update' | 'paid' | 'delete';
+
 export type QueuedEntry = {
+  /** Código do item na fila; num lançamento novo, é também o código do lançamento (RN-86). */
   clientId: string;
-  /** Corpo do POST /api/entries, já com o clientId. */
-  payload: Record<string, unknown> & { clientId: string };
+  /** Sem o campo (itens guardados antes da RN-87a): lançamento novo. */
+  op?: QueuedOp;
+  /** Lançamento alterado, excluído ou marcado (op diferente de create). */
+  entryId?: number;
+  /** RN-25: o que excluir numa repetição. */
+  scope?: 'one' | 'following' | 'all';
+  /** Corpo da requisição: o lançamento novo (com o clientId), a edição ou { paid }. Vazio na exclusão. */
+  payload: Record<string, unknown>;
   /** Para a lista: descrição ou categoria, valor, tipo e data. */
   label: string;
   amountCents: number;
@@ -108,6 +119,26 @@ export function useEntryQueue(userId: number): QueuedEntry[] {
 // Envio
 // ---------------------------------------------------------------------------
 
+/** A requisição de cada tipo de item. */
+function send(item: QueuedEntry): Promise<unknown> {
+  const body = JSON.stringify(item.payload);
+  switch (item.op ?? 'create') {
+    case 'create':
+      return api('/entries', { method: 'POST', body });
+    case 'update':
+      return api(`/entries/${item.entryId}`, { method: 'PUT', body });
+    case 'paid':
+      return api(`/entries/${item.entryId}/paid`, { method: 'PATCH', body });
+    case 'delete':
+      return api(`/entries/${item.entryId}${item.scope ? `?scope=${item.scope}` : ''}`, { method: 'DELETE' });
+  }
+}
+
+/** RN-87a: excluir o que já não existe (excluído em outro aparelho, ou reenvio) é considerado feito. */
+export function alreadyDone(item: QueuedEntry, error: unknown): boolean {
+  return item.op === 'delete' && error instanceof ApiError && error.status === 404;
+}
+
 /** Avisado depois de um envio que gravou algo, para as telas recarregarem. */
 export const QUEUE_SENT_EVENT = 'pp-fila-enviada';
 
@@ -117,10 +148,15 @@ async function sendPending(userId: number): Promise<number> {
   let sent = 0;
   for (const item of readQueue(userId).filter((i) => i.status === 'pending')) {
     try {
-      await api('/entries', { method: 'POST', body: JSON.stringify(item.payload) });
+      await send(item);
       writeQueue(userId, withoutItem(readQueue(userId), item.clientId));
       sent += 1;
     } catch (error) {
+      if (alreadyDone(item, error)) {
+        writeQueue(userId, withoutItem(readQueue(userId), item.clientId));
+        sent += 1;
+        continue;
+      }
       const action = failureAction(error);
       if (action.kind === 'reject') {
         writeQueue(userId, withStatus(readQueue(userId), item.clientId, 'rejected', action.message));
