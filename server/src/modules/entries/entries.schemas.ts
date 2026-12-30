@@ -94,15 +94,26 @@ export const paidSchema = z.object({ paid: z.boolean({ error: 'Informe se está 
 
 export const entryIdSchema = z.coerce.number({ error: 'Lançamento inválido.' }).int().positive();
 
+/** RN-71a: lista de ids separados por vírgula ("3,7,12"). */
+const idListSchema = z
+  .string({ error: 'Filtro inválido.' })
+  .regex(/^[1-9]\d{0,9}(,[1-9]\d{0,9}){0,99}$/, { error: 'Filtro inválido.' })
+  .transform((value) => [...new Set(value.split(',').map(Number))]);
+
 export const listEntriesQuerySchema = z
   .object({
     start: dateSchema,
     end: dateSchema,
-    type: z.enum(CATEGORY_TYPES).optional(),
-    categoryId: z.coerce.number().int().positive().optional(),
+    // RN-71a: cada filtro aceita mais de um valor, separados por vírgula.
+    type: z
+      .string({ error: 'Filtro inválido.' })
+      .transform((value) => value.split(','))
+      .pipe(z.array(z.enum(CATEGORY_TYPES, { error: 'Filtro inválido.' })))
+      .optional(),
+    categoryId: idListSchema.optional(),
     // RN-71
-    paymentMethodId: z.coerce.number().int().positive().optional(),
-    cardId: z.coerce.number().int().positive().optional(),
+    paymentMethodId: idListSchema.optional(),
+    cardId: idListSchema.optional(),
   })
   .refine((query) => query.start <= query.end, { error: 'O início deve ser antes do fim.' });
 

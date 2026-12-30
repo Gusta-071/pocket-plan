@@ -170,4 +170,23 @@ describe('forma de pagamento nos lançamentos (RN-67, RN-70)', () => {
     // RN-54: a compra no cartão fica pendente até a fatura ser paga.
     expect(byCard.totals.expensePending).toBe(200);
   });
+
+  it('aceita mais de uma forma ou cartão, e forma e cartão juntos valem como um filtro só (RN-71a)', async () => {
+    const pix = await paymentMethodIdOf(app, cookie);
+    const cash = await paymentMethodIdOf(app, cookie, 'CASH');
+    const boleto = await paymentMethodIdOf(app, cookie, 'BOLETO');
+    const credit = await paymentMethodIdOf(app, cookie, 'CREDIT');
+    const card = (await createCard()).body.card.id;
+    await createEntry(expense({ paymentMethodId: pix, amountCents: 100 })).expect(201);
+    await createEntry(expense({ paymentMethodId: cash, amountCents: 200 })).expect(201);
+    await createEntry(expense({ paymentMethodId: boleto, amountCents: 300 })).expect(201);
+    await createEntry(expense({ paymentMethodId: credit, cardId: card, amountCents: 400 })).expect(201);
+
+    const amounts = async (query: string) =>
+      ((await request(app).get(`/api/entries?start=2026-11-01&end=2026-11-30&${query}`).set('Cookie', cookie).expect(200)).body.entries as { amountCents: number }[])
+        .map((e) => e.amountCents)
+        .sort((a, b) => a - b);
+    expect(await amounts(`paymentMethodId=${pix},${cash}`)).toEqual([100, 200]);
+    expect(await amounts(`paymentMethodId=${pix}&cardId=${card}`)).toEqual([100, 400]);
+  });
 });

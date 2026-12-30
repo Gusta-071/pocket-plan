@@ -3,12 +3,13 @@ import { addDays, formatDate, parseDate, periodContaining, shiftPeriod, today } 
 import type { User } from '../auth/AuthContext';
 import { EntrySheet, entryLabel, PAID_LABELS, type Entry, type EntrySheetMode } from '../components/EntrySheet';
 import { CheckButton } from '../components/CheckButton';
+import { activeFilterCount, EntryFiltersSheet, NO_FILTERS, singleType, type EntryFilters } from '../components/EntryFiltersSheet';
 import { Alert } from '../components/Form';
 import { PeriodNav } from '../components/PeriodNav';
 import { useReloadOnQueueSent } from '../components/QueueStatus';
 import { useEntryQueue } from '../lib/entryQueue';
 import { api } from '../lib/api';
-import { CATEGORY_COLORS, type Category, type CategoryType } from '../lib/categories';
+import { CATEGORY_COLORS, type Category } from '../lib/categories';
 import { formatMoney, formatSigned } from '../lib/money';
 import { paymentLabel, usePayments } from '../lib/payments';
 import { useCategories } from '../lib/useCategories';
@@ -46,10 +47,13 @@ export function EntriesPage({ user }: { user: User }) {
   // RN-87: sem internet, o formulário usa as categorias e formas de pagamento guardadas no aparelho.
   const { categories, error: categoriesError } = useCategories(true);
   const [offset, setOffset] = useState(0);
-  const [type, setType] = useState<CategoryType | 'ALL'>('ALL');
-  const [categoryId, setCategoryId] = useState<number | 'ALL'>('ALL');
-  // RN-71: "m:<id>" filtra por forma de pagamento; "c:<id>", por cartão.
-  const [payment, setPayment] = useState<string>('ALL');
+  // RN-71a: filtros aplicados; a janela de filtros abre por cima, com o botão acima do "+".
+  const [filters, setFilters] = useState<EntryFilters>(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const type = singleType(filters) ?? 'ALL';
+  const filterCount = activeFilterCount(filters);
+  // O detalhe do que ainda está pendente fica atrás do "i".
+  const [showPending, setShowPending] = useState(false);
   const { methods, cards } = usePayments(true);
   const queue = useEntryQueue(user.id);
   const [data, setData] = useState<{ entries: Entry[]; totals: Totals } | null>(null);
@@ -65,10 +69,10 @@ export function EntriesPage({ user }: { user: User }) {
   const load = useCallback(async () => {
     const request = ++lastRequest.current;
     const params = new URLSearchParams({ start: period.start, end: period.end });
-    if (type !== 'ALL') params.set('type', type);
-    if (categoryId !== 'ALL') params.set('categoryId', String(categoryId));
-    if (payment.startsWith('m:')) params.set('paymentMethodId', payment.slice(2));
-    if (payment.startsWith('c:')) params.set('cardId', payment.slice(2));
+    if (filters.types.length > 0) params.set('type', filters.types.join(','));
+    if (filters.categoryIds.length > 0) params.set('categoryId', filters.categoryIds.join(','));
+    if (filters.methodIds.length > 0) params.set('paymentMethodId', filters.methodIds.join(','));
+    if (filters.cardIds.length > 0) params.set('cardId', filters.cardIds.join(','));
     try {
       const result = await api<{ entries: Entry[]; totals: Totals }>(`/entries?${params}`);
       if (request !== lastRequest.current) return;
@@ -78,7 +82,7 @@ export function EntriesPage({ user }: { user: User }) {
       if (request !== lastRequest.current) return;
       setLoadError(err instanceof Error ? err.message : 'Erro ao carregar os lançamentos.');
     }
-  }, [period.start, period.end, type, categoryId, payment]);
+  }, [period.start, period.end, filters]);
 
   useEffect(() => {
     void load();
@@ -90,18 +94,24 @@ export function EntriesPage({ user }: { user: User }) {
     (item) =>
       item.date >= period.start &&
       item.date <= period.end &&
-      (type === 'ALL' || item.type === type) &&
-      (categoryId === 'ALL' || item.payload.categoryId === categoryId),
+      (filters.types.length === 0 || filters.types.includes(item.type)) &&
+      (filters.categoryIds.length === 0 || filters.categoryIds.includes(Number(item.payload.categoryId))),
   );
 
   const byId = new Map<number, Category>((categories ?? []).map((c) => [c.id, c]));
-  const filterOptions = (categories ?? []).filter((c) => type === 'ALL' || c.type === type);
 
-  function changeType(next: CategoryType | 'ALL') {
-    setType(next);
-    if (next === 'INCOME') setPayment('ALL');
-    // A categoria escolhida pode não existir no novo tipo.
-    if (categoryId !== 'ALL' && next !== 'ALL' && byId.get(categoryId)?.type !== next) setCategoryId('ALL');
+  /** RN-71a: resumo dos filtros em uso, para o aviso acima da lista. */
+  function filterSummary(): string {
+    const parts: string[] = [];
+    if (type !== 'ALL') parts.push(type === 'INCOME' ? 'Receitas' : 'Despesas');
+    const names = filters.categoryIds.map((id) => byId.get(id)?.name).filter(Boolean) as string[];
+    if (names.length > 0) parts.push(names.length <= 2 ? names.join(', ') : `${names.length} categorias`);
+    const payments = [
+      ...filters.methodIds.map((id) => methods?.find((m) => m.id === id)?.name),
+      ...filters.cardIds.map((id) => cards?.find((c) => c.id === id)?.name),
+    ].filter(Boolean) as string[];
+    if (payments.length > 0) parts.push(payments.length <= 2 ? payments.join(', ') : `${payments.length} formas de pagamento`);
+    return parts.join(' · ');
   }
 
   // RN-54: aviso quando uma compra reabre uma fatura já paga.
@@ -157,7 +167,7 @@ export function EntriesPage({ user }: { user: User }) {
         </div>
       </div>
 
-      {/* No PC: a lista à esquerda; totais e filtros numa coluna fixa à direita. */}
+      {/* No PC: a lista à esquerda; os totais numa coluna fixa à direita. Os filtros abrem pelo botão de filtro (RN-71a). */}
       <div className="entries">
         <div className="entries__side">
           {totals && type !== 'ALL' && (
@@ -200,13 +210,26 @@ export function EntriesPage({ user }: { user: User }) {
                 <strong className="amount amount--expense">{formatMoney(totals.expensePaid + totals.expensePending)}</strong>
               </div>
               <div>
-                <span className="muted small">Diferença</span>
+                <span className="muted small summary__label">
+                  Diferença
+                  {hasPending && (
+                    <button
+                      type="button"
+                      className="info-button"
+                      aria-label="Ver o que ainda está pendente"
+                      aria-expanded={showPending}
+                      onClick={() => setShowPending((v) => !v)}
+                    >
+                      i
+                    </button>
+                  )}
+                </span>
                 {(() => {
                   const difference = totals.incomePaid + totals.incomePending - totals.expensePaid - totals.expensePending;
                   return <strong className={`amount ${difference < 0 ? 'amount--expense' : ''}`}>{formatMoney(difference)}</strong>;
                 })()}
               </div>
-              {hasPending && (
+              {hasPending && showPending && (
                 <p className="summary__projected small">
                   Ainda pendente: {formatSigned(totals.incomePending, 'INCOME')} em receitas e {formatSigned(totals.expensePending, 'EXPENSE')} em
                   despesas (as compras no cartão ficam pendentes até a fatura ser paga).
@@ -215,67 +238,20 @@ export function EntriesPage({ user }: { user: User }) {
             </section>
           )}
 
-          <div className="filters">
-            <div className="segmented segmented--three" role="radiogroup" aria-label="Filtrar por tipo">
-              {(
-                [
-                  ['ALL', 'Todos'],
-                  ['INCOME', 'Receitas'],
-                  ['EXPENSE', 'Despesas'],
-                ] as const
-              ).map(([value, label]) => (
-                <button key={value} type="button" role="radio" aria-checked={type === value} className="segmented__option" onClick={() => changeType(value)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <label className="visually-hidden" htmlFor="filter-category">
-              Filtrar por categoria
-            </label>
-            <select
-              id="filter-category"
-              className="filters__select"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-            >
-              <option value="ALL">Todas as categorias</option>
-              {filterOptions.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-            {type !== 'INCOME' && methods && cards && (
-              <>
-                <label className="visually-hidden" htmlFor="filter-payment">
-                  Filtrar por forma de pagamento
-                </label>
-                <select id="filter-payment" className="filters__select" value={payment} onChange={(e) => setPayment(e.target.value)}>
-                  <option value="ALL">Todas as formas de pagamento</option>
-                  {methods.map((method) => (
-                    <option key={method.id} value={`m:${method.id}`}>
-                      {method.name}
-                    </option>
-                  ))}
-                  {cards.length > 0 && (
-                    <optgroup label="Cartões">
-                      {cards.map((card) => (
-                        <option key={card.id} value={`c:${card.id}`}>
-                          {card.name}
-                          {card.archived ? ' (arquivado)' : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              </>
-            )}
-          </div>
-
         </div>
         <div className="entries__main">
           {(loadError || categoriesError) && <Alert kind="error">{loadError ?? categoriesError}</Alert>}
           {notice && <Alert kind="warning">{notice}</Alert>}
+          {filterCount > 0 && (
+            <div className="filter-bar" role="status">
+              <span>
+                <strong>Filtrado:</strong> {filterSummary()}
+              </span>
+              <button type="button" className="link-button" onClick={() => setFilters(NO_FILTERS)}>
+                Limpar
+              </button>
+            </div>
+          )}
           {!data && !loadError && (
             <p className="muted" role="status">
               Carregando…
@@ -312,7 +288,7 @@ export function EntriesPage({ user }: { user: User }) {
 
           {data && groups.length === 0 && queued.length === 0 && (
             <div className="empty">
-              <p>Nenhum lançamento neste período{type !== 'ALL' || categoryId !== 'ALL' || payment !== 'ALL' ? ' com esses filtros' : ''}.</p>
+              <p>Nenhum lançamento neste período{filterCount > 0 ? ' com esses filtros' : ''}.</p>
               <p className="muted small">Toque em “+” para registrar uma receita ou despesa.</p>
             </div>
           )}
@@ -386,6 +362,37 @@ export function EntriesPage({ user }: { user: User }) {
 
         </div>
       </div>
+
+      <button
+        type="button"
+        className="fab fab--filter"
+        onClick={() => setFiltersOpen(true)}
+        disabled={!categories || !methods || !cards}
+        aria-label={filterCount > 0 ? `Filtros (${filterCount} em uso)` : 'Filtros'}
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5z" />
+        </svg>
+        {filterCount > 0 && (
+          <span className="fab__badge" aria-hidden="true">
+            {filterCount}
+          </span>
+        )}
+      </button>
+
+      {filtersOpen && categories && methods && cards && (
+        <EntryFiltersSheet
+          value={filters}
+          categories={categories}
+          methods={methods}
+          cards={cards}
+          onClose={() => setFiltersOpen(false)}
+          onApply={(next) => {
+            setFilters(next);
+            setFiltersOpen(false);
+          }}
+        />
+      )}
 
       <button
         type="button"

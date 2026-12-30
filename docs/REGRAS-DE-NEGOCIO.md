@@ -136,6 +136,7 @@ As regras citam umas às outras pelo identificador; os comentários do código e
   - com lançamentos, o usuário escolhe outra forma para recebê-los, menos Crédito, que exigiria um cartão. Os lançamentos são movidos e a forma é excluída numa única operação (como em RN-18).
 - **RN-70 — Forma não informada.** As despesas registradas antes da RN-67 ficam com a forma **"Não informada"**. Ela não pode ser escolhida em despesas novas nem ao duplicar (RN-25a), mas é mantida ao editar outros campos de uma despesa antiga e ao repeti-la (RN-25b). O usuário pode trocá-la por uma forma de verdade a qualquer momento.
 - **RN-71 — Onde aparece.** A lista de lançamentos pode ser filtrada por forma de pagamento e por cartão, e o painel mostra quanto foi gasto em cada forma no período (RN-48).
+  - **RN-71a — Filtros da lista.** Os filtros ficam ocultos e abrem pelo botão de filtro, acima do botão de novo lançamento; só valem depois de **Aplicar**. Dá para escolher **mais de um** em cada filtro: tipo (receitas, despesas ou os dois), categorias e formas de pagamento ou cartões. Um lançamento aparece se atender a todos os filtros usados; dentro de um filtro, basta ser um dos escolhidos. Forma de pagamento e cartão contam como um filtro só, e receitas não têm forma de pagamento: com esse filtro, só aparecem despesas. O botão mostra quantos filtros estão ativos, e a lista avisa que está filtrada, com a opção de limpar. Os totais seguem os filtros.
 
 ## Resultado do período
 
