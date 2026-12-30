@@ -9,6 +9,8 @@ import type { entrySchema, listEntriesQuerySchema, updateEntrySchema } from './e
 
 export type PublicEntry = {
   id: number;
+  /** RN-19a: número do lançamento, sequencial por usuário. */
+  number: number;
   type: CategoryType;
   amountCents: number;
   /** Data da compra ou do recebimento. */
@@ -27,10 +29,13 @@ export type PublicEntry = {
   cardId: number | null;
   /** RN-56: parcela "número de total", quando faz parte de um parcelamento. */
   installment: { id: number; number: number; count: number } | null;
+  /** RN-25c: repetição a que pertence, com quantos lançamentos ela tem hoje. */
+  series: { id: number; count: number } | null;
 };
 
 type EntryRow = {
   id: number;
+  number: number;
   type: string;
   amountCents: number;
   date: string;
@@ -43,10 +48,24 @@ type EntryRow = {
   installmentId: number | null;
   installmentNumber: number | null;
   installment?: { count: number } | null;
+  seriesId: number | null;
+  series?: { _count: { entries: number } } | null;
 };
 
-/** Para trazer o total de parcelas junto com o lançamento. */
-const withInstallment = { installment: { select: { count: true } } } as const;
+/** Para trazer o total de parcelas e o tamanho da repetição junto com o lançamento. */
+export const entryInclude = {
+  installment: { select: { count: true } },
+  series: { select: { _count: { select: { entries: true } } } },
+} as const;
+const withInstallment = entryInclude;
+
+type Tx = Prisma.TransactionClient;
+
+/** RN-19a: reserva `count` números seguidos para o usuário e devolve o primeiro. Só cresce. */
+async function reserveNumbers(tx: Tx, userId: number, count: number): Promise<number> {
+  const user = await tx.user.update({ where: { id: userId }, data: { lastEntryNumber: { increment: count } }, select: { lastEntryNumber: true } });
+  return user.lastEntryNumber - count + 1;
+}
 
 /** RN-22: sugestão de situação pela data. Até hoje, pago/recebido; futura, pendente. */
 export function suggestedPaid(date: string, todayValue = today()): boolean {
@@ -56,6 +75,7 @@ export function suggestedPaid(date: string, todayValue = today()): boolean {
 export function toPublicEntry(entry: EntryRow, todayValue: string): PublicEntry {
   return {
     id: entry.id,
+    number: entry.number,
     type: entry.type as CategoryType,
     amountCents: entry.amountCents,
     date: entry.date,
@@ -70,6 +90,7 @@ export function toPublicEntry(entry: EntryRow, todayValue: string): PublicEntry 
       entry.installmentId && entry.installmentNumber && entry.installment
         ? { id: entry.installmentId, number: entry.installmentNumber, count: entry.installment.count }
         : null,
+    series: entry.seriesId && entry.series ? { id: entry.seriesId, count: entry.series._count.entries } : null,
   };
 }
 
@@ -221,7 +242,7 @@ async function createNewEntry(userId: number, input: CreateInput) {
   await checkCategory(userId, input);
   const payment = await checkPayment(userId, input);
   const todayValue = today();
-  const { installments, clientId, ...fields } = input;
+  const { installments, clientId, months = 1, ...fields } = input;
   const base = { ...fields, paymentMethodId: payment.paymentMethodId, cardId: payment.cardId, userId };
 
   if (!installments) {
@@ -229,8 +250,38 @@ async function createNewEntry(userId: number, input: CreateInput) {
     // RN-54: no cartão, a compra nasce pendente; o check é o da fatura.
     const reopened = payment.cardId !== null && (await invoiceWasPaid(userId, payment.cardId, payDate));
     const paid = payment.cardId !== null ? false : (input.paid ?? suggestedPaid(input.date, todayValue));
-    const entry = await prisma.entry.create({ data: { ...base, payDate, paid, clientId }, include: withInstallment });
-    return { entry: toPublicEntry(entry, todayValue), ...(reopened && { warning: REOPENED_WARNING(payDate) }) };
+    const warning = reopened ? { warning: REOPENED_WARNING(payDate) } : {};
+
+    if (months === 1) {
+      const entry = await prisma.$transaction(async (tx) => {
+        const number = await reserveNumbers(tx, userId, 1);
+        return tx.entry.create({ data: { ...base, number, payDate, paid, clientId }, include: withInstallment });
+      });
+      return { entry: toPublicEntry(entry, todayValue), ...warning };
+    }
+
+    // RN-25b: o lançamento e as cópias dos meses seguintes, agrupados numa repetição (RN-25c).
+    const dates = Array.from({ length: months }, (_, i) => (i === 0 ? input.date : addMonths(input.date, i)));
+    const created = await prisma.$transaction(async (tx) => {
+      const first = await reserveNumbers(tx, userId, months);
+      const series = await tx.series.create({ data: { userId } });
+      await tx.entry.createMany({
+        data: dates.map((date, i) => ({
+          ...base,
+          number: first + i,
+          date,
+          payDate: payDateFor(date, payment.card),
+          // O primeiro segue o check do formulário; as cópias, a sugestão pela data. No cartão, a fatura (RN-54).
+          paid: i === 0 ? paid : payment.cardId !== null ? false : suggestedPaid(date, todayValue),
+          seriesId: series.id,
+          // RN-86: o código fica no primeiro.
+          clientId: i === 0 ? clientId : undefined,
+        })),
+      });
+      return tx.entry.findMany({ where: { seriesId: series.id }, orderBy: { number: 'asc' }, include: withInstallment });
+    });
+    const publicEntries = created.map((e) => toPublicEntry(e, todayValue));
+    return { entry: publicEntries[0]!, entries: publicEntries, ...warning };
   }
 
   // RN-56: valores, datas e faturas de cada parcela.
@@ -238,10 +289,12 @@ async function createNewEntry(userId: number, input: CreateInput) {
   const dates = installmentDates(input.date, installments.count);
   const created = await prisma.$transaction(async (tx) => {
     const group = await tx.installment.create({ data: { userId, count: installments.count } });
-    // Todas as parcelas num único comando: são até 480, e uma ida ao banco por parcela estouraria a transação.
+    const first = await reserveNumbers(tx, userId, installments.count);
+    // Todas as parcelas num único comando: uma ida ao banco por parcela deixaria a transação lenta.
     await tx.entry.createMany({
       data: dates.map((date, i) => ({
         ...base,
+        number: first + i,
         amountCents: amounts[i]!,
         date,
         payDate: payDateFor(date, payment.card),
@@ -273,7 +326,8 @@ export async function updateEntry(userId: number, id: number, input: UpdateInput
   const todayValue = today();
   if (current.installmentId) return updateInstallment(userId, current, input, payment, todayValue);
 
-  if (input.date > maxEntryDate(todayValue)) {
+  // RN-23: as cópias de uma repetição podem passar do limite (RN-25b).
+  if (!current.seriesId && input.date > maxEntryDate(todayValue)) {
     throw fieldError('VALIDATION_ERROR', 'date', `A data pode ser no máximo ${formatDate(maxEntryDate(todayValue))} (12 meses à frente).`);
   }
   const moved = input.date !== current.date || payment.cardId !== current.cardId;
@@ -346,17 +400,37 @@ export async function setPaid(userId: number, id: number, paid: boolean): Promis
   return toPublicEntry(await prisma.entry.update({ where: { id }, data: { paid }, include: withInstallment }), today());
 }
 
-/** RN-25: exclusão definitiva (a confirmação fica na interface). Numa parcela, exclui o parcelamento inteiro (RN-56a). */
-export async function deleteEntry(userId: number, id: number): Promise<void> {
+export type DeleteScope = 'one' | 'following' | 'all';
+
+/**
+ * RN-25: exclusão definitiva (a confirmação fica na interface). Numa parcela, exclui o parcelamento inteiro (RN-56a).
+ * Numa repetição (RN-25c), `scope` diz se sai só este, este e os próximos (data igual ou posterior) ou todos.
+ */
+export async function deleteEntry(userId: number, id: number, scope: DeleteScope = 'one'): Promise<void> {
   const entry = await findOwned(userId, id);
-  if (entry.installmentId) await prisma.installment.delete({ where: { id: entry.installmentId } });
-  else await prisma.entry.delete({ where: { id } });
+  if (entry.installmentId) {
+    await prisma.installment.delete({ where: { id: entry.installmentId } });
+    return;
+  }
+  if (!entry.seriesId || scope === 'one') {
+    await prisma.entry.delete({ where: { id } });
+    if (entry.seriesId) await removeEmptySeries(entry.seriesId);
+    return;
+  }
+  const seriesId = entry.seriesId;
+  await prisma.entry.deleteMany({ where: { userId, seriesId, ...(scope === 'following' && { date: { gte: entry.date } }) } });
+  await removeEmptySeries(seriesId);
+}
+
+/** Uma repetição sem lançamentos não serve para nada. */
+async function removeEmptySeries(seriesId: number) {
+  await prisma.series.deleteMany({ where: { id: seriesId, entries: { none: {} } } });
 }
 
 /**
- * RN-25b a RN-25d: cria `times` cópias independentes nos meses seguintes.
- * Ou todas são criadas, ou nenhuma; se passar do limite de datas, informa quantas cabem.
+ * RN-25b a RN-25d: cria `times` cópias independentes nos meses seguintes, numa transação.
  * Cada cópia recebe a situação sugerida pela própria data (RN-22); no cartão, entra pendente na sua fatura.
+ * As cópias entram na repetição do original; se ele não tinha uma, passa a ter (RN-25c).
  */
 export async function repeatEntry(userId: number, id: number, times: number): Promise<PublicEntry[]> {
   const original = await findOwned(userId, id);
@@ -364,17 +438,6 @@ export async function repeatEntry(userId: number, id: number, times: number): Pr
     throw new AppError(400, 'INSTALLMENT_REPEAT', 'Parcelas não podem ser repetidas. Para mais meses, registre um parcelamento com mais parcelas.');
   }
   const dates = Array.from({ length: times }, (_, i) => addMonths(original.date, i + 1));
-
-  const limit = maxEntryDate();
-  const possible = dates.filter((date) => date <= limit).length;
-  if (possible < times) {
-    const message =
-      possible === 0
-        ? `Não é possível repetir: o próximo mês já passa do limite de ${formatDate(limit)} (12 meses à frente).`
-        : `Só é possível repetir ${possible} ${possible === 1 ? 'vez' : 'vezes'}: depois disso, a data passa do limite de ${formatDate(limit)} (12 meses à frente).`;
-    throw new AppError(400, 'REPEAT_LIMIT', message, [{ path: 'times', message }]);
-  }
-
   const card = original.cardId ? await prisma.card.findUniqueOrThrow({ where: { id: original.cardId } }) : null;
   const todayValue = today();
   const data = dates.map((date) => ({
@@ -390,6 +453,19 @@ export async function repeatEntry(userId: number, id: number, times: number): Pr
     payDate: payDateFor(date, card),
     paid: card ? false : suggestedPaid(date, todayValue),
   }));
-  const created = await prisma.$transaction(data.map((copy) => prisma.entry.create({ data: copy, include: withInstallment })));
+  const created = await prisma.$transaction(async (tx) => {
+    let seriesId = original.seriesId;
+    if (!seriesId) {
+      seriesId = (await tx.series.create({ data: { userId } })).id;
+      await tx.entry.update({ where: { id: original.id }, data: { seriesId } });
+    }
+    const first = await reserveNumbers(tx, userId, times);
+    await tx.entry.createMany({ data: data.map((copy, i) => ({ ...copy, number: first + i, seriesId })) });
+    return tx.entry.findMany({
+      where: { userId, number: { gte: first, lt: first + times } },
+      orderBy: { number: 'asc' },
+      include: withInstallment,
+    });
+  });
   return created.map((entry) => toPublicEntry(entry, todayValue));
 }

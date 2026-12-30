@@ -39,6 +39,8 @@ model User {
   totpEnabledAt       DateTime?
   /// Último intervalo de 30 s cujo código foi aceito: cada código vale uma vez (RN-84b).
   totpLastStep        Int?
+  /// Último número de lançamento dado (RN-19a). Só cresce: um número excluído não volta.
+  lastEntryNumber     Int       @default(0)
   createdAt           DateTime  @default(now())
 
   sessions                Session[]
@@ -50,6 +52,7 @@ model User {
   paymentMethods          PaymentMethod[]
   cards                   Card[]
   installments            Installment[]
+  series                  Series[]
   noticeStates            NoticeState[]
   recoveryCodes           RecoveryCode[]
   loginChallenges         LoginChallenge[]
@@ -185,6 +188,8 @@ model Entry {
   id                Int            @id @default(autoincrement())
   userId            Int
   user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Número do lançamento, sequencial por usuário (RN-19a). Vem de User.lastEntryNumber.
+  number            Int
   /// INCOME | EXPENSE, igual ao tipo da categoria (RN-21).
   type              String
   /// Valor em centavos, maior que zero (RN-01, RN-20).
@@ -209,6 +214,9 @@ model Entry {
   installmentId     Int?
   installment       Installment?   @relation(fields: [installmentId], references: [id], onDelete: Cascade)
   installmentNumber Int?
+  /// Repetição a que pertence (RN-25b, RN-25c), para excluir em grupo (RN-25).
+  seriesId          Int?
+  series            Series?        @relation(fields: [seriesId], references: [id], onDelete: SetNull)
   /// Código criado no aparelho ao lançar (RN-86): reenviar o mesmo lançamento não o duplica.
   /// No parcelamento, fica na primeira parcela.
   clientId          String?
@@ -216,12 +224,14 @@ model Entry {
   updatedAt         DateTime       @updatedAt
 
   @@unique([userId, clientId])
+  @@unique([userId, number])
   @@index([userId, date])
   @@index([categoryId])
   @@index([paymentMethodId])
   @@index([cardId])
   @@index([userId, payDate])
   @@index([installmentId])
+  @@index([seriesId])
 }
 
 /// Limite de orçamento ou meta, com vigência (RN-29 a RN-34).
@@ -293,8 +303,19 @@ model Installment {
   id        Int      @id @default(autoincrement())
   userId    Int
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// Número de parcelas, de 2 a 480.
+  /// Número de parcelas: de 2 a 120 (até 480 nos registrados antes de RN-56 mudar).
   count     Int
+  createdAt DateTime @default(now())
+  entries   Entry[]
+
+  @@index([userId])
+}
+
+/// Repetição (RN-25b, RN-25c): agrupa um lançamento e as suas cópias mensais, só para a exclusão em grupo (RN-25).
+model Series {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   entries   Entry[]
 

@@ -182,21 +182,24 @@ describe('parcelamento (RN-56, RN-56a)', () => {
 
   it('pela parcela, com juros: total = parcela × número de parcelas; pode passar de 12 meses', async () => {
     const parcels: Entry[] = (
-      await post({ type: 'EXPENSE', amountCents: 125000, date: '2026-11-10', categoryId: food, paymentMethodId: boleto, installments: { count: 360, mode: 'INSTALLMENT' } })
+      await post({ type: 'EXPENSE', amountCents: 125000, date: '2026-11-10', categoryId: food, paymentMethodId: boleto, installments: { count: 120, mode: 'INSTALLMENT' } })
     ).body.entries;
-    expect(parcels).toHaveLength(360);
+    expect(parcels).toHaveLength(120);
     expect(parcels.every((p) => p.amountCents === 125000)).toBe(true);
-    expect(parcels.at(-1)!.date).toBe('2056-10-10');
+    expect(parcels.at(-1)!.date).toBe('2036-10-10');
     // À vista, cada parcela tem o próprio check: as futuras nascem pendentes.
     expect(parcels[0]!.paid).toBe(true);
     expect(parcels[1]!.paid).toBe(false);
   });
 
-  it('de 2 a 480 parcelas; a primeira segue o limite de 12 meses', async () => {
+  it('de 2 a 120 parcelas, números inteiros; a primeira segue o limite de 12 meses', async () => {
     const installments = (count: number) => post(purchase({ installments: { count, mode: 'TOTAL' } }));
     expect((await installments(1)).status).toBe(400);
-    expect((await installments(481)).status).toBe(400);
-    expect((await installments(480)).status).toBe(201);
+    expect((await installments(0)).status).toBe(400);
+    expect((await installments(-3)).status).toBe(400);
+    expect((await installments(2.5)).status).toBe(400);
+    expect((await installments(121)).status).toBe(400);
+    expect((await installments(120)).status).toBe(201);
     expect((await post(purchase({ date: '2028-01-10', installments: { count: 2, mode: 'TOTAL' } }))).status).toBe(400);
   });
 

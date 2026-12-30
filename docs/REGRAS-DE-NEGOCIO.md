@@ -107,6 +107,7 @@ As regras citam umas às outras pelo identificador; os comentários do código e
 ## Lançamentos (receitas e despesas)
 
 - **RN-19 — Campos.** Um lançamento tem tipo (receita ou despesa), valor, data, categoria, situação (RN-22) e descrição opcional (até 120 caracteres). Despesas têm também a forma de pagamento (RN-67) e, quando pagas no crédito, o cartão (RN-52).
+  - **RN-19a — Número do lançamento.** Cada lançamento recebe um número próprio, sequencial por usuário (#1, #2, #3…), exibido na lista e no formulário, para identificá-lo. O número não muda com a edição e não é reaproveitado depois de uma exclusão. Cada parcela (RN-56) e cada repetição (RN-25b) tem o seu número.
 - **RN-20 — Valor.** Maior que zero e no máximo R$ 10.000.000,00 por lançamento.
 - **RN-21 — Categoria compatível.** A categoria é obrigatória, deve pertencer ao usuário e ser do mesmo tipo do lançamento.
 - **RN-22 — Situação: pendente ou pago.** A situação de um lançamento é marcada pelo usuário com um check:
@@ -118,13 +119,13 @@ As regras citam umas às outras pelo identificador; os comentários do código e
   Compras no cartão de crédito não têm check próprio: a situação delas acompanha a fatura (RN-54).
   - **RN-22a — Atrasado.** Um lançamento pendente com data de pagamento (RN-52a) anterior a hoje é exibido como **atrasado**; no cartão, é o vencimento da fatura (RN-53b). Essa indicação é calculada, não armazenada.
   - **RN-22b — Marcar pela lista.** O usuário pode marcar e desmarcar um lançamento direto na lista, com um toque, sem abrir o formulário.
-- **RN-23 — Limite de datas.** Lançamentos podem ter data até 12 meses após hoje. Datas anteriores a 01/01/2000 não são aceitas, para evitar erros de digitação. A única exceção são as parcelas de compras parceladas (RN-56).
+- **RN-23 — Limite de datas.** Lançamentos podem ter data até 12 meses após hoje. Datas anteriores a 01/01/2000 não são aceitas, para evitar erros de digitação. As exceções são as parcelas de compras parceladas (RN-56) e as repetições (RN-25b): a primeira segue o limite, as seguintes podem passar dele.
 - **RN-24 — Edição.** Todos os campos de um lançamento podem ser editados, inclusive a situação, com as mesmas validações da criação. Alterar a data não muda a situação.
-- **RN-25 — Exclusão.** A exclusão é definitiva e exige confirmação do usuário.
+- **RN-25 — Exclusão.** A exclusão é definitiva e exige confirmação do usuário. Num lançamento que faz parte de uma repetição (RN-25c), o usuário escolhe excluir **só este**, **este e os próximos** (os da mesma repetição com data igual ou posterior) ou **todos** os da repetição.
 - **RN-25a — Duplicar.** O usuário pode duplicar um lançamento: o formulário abre preenchido com os dados do original, para ajuste antes de salvar. A situação é sugerida pela data, como na criação (RN-22). A cópia segue as mesmas validações da criação.
-- **RN-25b — Repetir mensalmente.** O usuário pode repetir um lançamento nos meses seguintes, de 1 a 12 vezes. Cada cópia mantém tipo, valor, categoria, forma de pagamento, cartão e descrição, com a data no mesmo dia dos meses seguintes. Se o dia não existir no mês de destino (ex.: 31 em abril, 29 a 31 em fevereiro), usa-se o último dia desse mês. Cada cópia recebe a situação sugerida pela sua data (RN-22): as de data futura nascem pendentes.
-- **RN-25c — Cópias independentes.** Lançamentos duplicados ou repetidos são independentes do original: editar ou excluir um deles não afeta os demais.
-- **RN-25d — Repetição atômica.** Se alguma cópia violar uma regra (por exemplo, ultrapassar o limite de RN-23), nenhuma cópia é criada, e o usuário é informado de quantas repetições são possíveis.
+- **RN-25b — Repetir mensalmente.** O usuário pode repetir um lançamento nos meses seguintes, de 1 a 120 vezes, digitando o número (vazio vale 1; zero, negativos e números quebrados não são aceitos). A repetição também pode ser pedida **ao criar** o lançamento, informando por quantos meses ele vale, de 1 a 120, contando o próprio mês (vazio vale 1, sem repetição); não dá para parcelar e repetir o mesmo lançamento. Cada cópia mantém tipo, valor, categoria, forma de pagamento, cartão e descrição, com a data no mesmo dia dos meses seguintes. Se o dia não existir no mês de destino (ex.: 31 em abril, 29 a 31 em fevereiro), usa-se o último dia desse mês. Cada cópia recebe a situação sugerida pela sua data (RN-22): as de data futura nascem pendentes.
+- **RN-25c — Cópias independentes, repetições agrupadas.** Lançamentos duplicados ou repetidos são independentes do original: editar um deles não afeta os demais. As repetições ficam agrupadas com o original numa **repetição**, só para a exclusão (RN-25): repetir de novo um lançamento que já faz parte de uma repetição acrescenta as cópias a ela. Repetições criadas antes desta regra não foram agrupadas.
+- **RN-25d — Repetição atômica.** Ou todas as cópias são criadas, ou nenhuma.
 
 ## Formas de pagamento
 
@@ -205,7 +206,7 @@ As regras citam umas às outras pelo identificador; os comentários do código e
   - **RN-53b — Situação da fatura.** **Aberta** até o dia do fechamento; **fechada** depois dele, enquanto não paga; **atrasada** se não estiver paga depois do vencimento; **paga** quando todas as compras dela estão pagas.
 - **RN-54 — Pagar a fatura.** O check fica na fatura, e não em cada compra: as compras no cartão não podem ser marcadas uma a uma. Marcar a fatura como paga marca como pagas todas as compras e parcelas dela, e desmarcar volta todas para pendente. Uma compra nova nasce pendente; se entrar numa fatura já paga, a fatura volta a ficar pendente, e o sistema avisa.
 - **RN-55 — Limite do cartão.** Utilizado = soma das compras e parcelas ainda não pagas do cartão, inclusive as de faturas futuras. Disponível = limite − utilizado (pode ser negativo). O cartão é sinalizado como **atenção** e **estourado** pelos mesmos níveis do orçamento (RN-32a).
-- **RN-56 — Parcelamento.** Uma despesa, em qualquer forma de pagamento, pode ser parcelada em 2 ou mais vezes, até o máximo técnico de 480 parcelas (40 anos, para caber um financiamento imobiliário). O usuário informa **o valor da parcela ou o valor total**, e o sistema calcula o outro:
+- **RN-56 — Parcelamento.** Uma despesa, em qualquer forma de pagamento, pode ser parcelada em 2 a 120 parcelas, digitando o número (vazio ou 1 é sem parcelamento; zero, negativos e números quebrados não são aceitos). Parcelamentos registrados antes com mais de 120 parcelas continuam valendo. O usuário informa **o valor da parcela ou o valor total**, e o sistema calcula o outro:
   - parcela informada: total = parcela × número de parcelas (o total já inclui os juros, se houver);
   - total informado: parcela = total ÷ número de parcelas, em centavos; os centavos que sobram da divisão vão para a primeira parcela (R$ 100,00 em 3x = R$ 33,34 + R$ 33,33 + R$ 33,33);
   - a parcela *i* tem a data da primeira mais *i* − 1 meses (com a regra de último dia de RN-25b); no cartão, cada parcela entra na fatura correspondente à sua data (RN-53);
@@ -351,7 +352,7 @@ Nesta entrega, investimentos são tratados de forma simplificada, como despesas 
 ## Decisões adiadas
 
 - **Alteração de e-mail (RN-42).** Exigiria confirmar o novo endereço; fica para depois.
-- **Recorrência automática.** Séries recorrentes (em que alterar uma ocorrência pode alterar as demais) ficam para depois. Nesta entrega, despesas e receitas fixas são cobertas por duplicar e repetir (RN-25a a RN-25d).
+- **Recorrência automática.** Séries recorrentes em que alterar uma ocorrência altera as demais ficam para depois. Nesta entrega, despesas e receitas fixas são cobertas por duplicar e repetir (RN-25a a RN-25d), com a exclusão em grupo de RN-25.
 - **Despesas compartilhadas (RN-58 a RN-65).** As regras estão definidas, mas a implementação ficou para depois da entrega, por ser a maior funcionalidade restante e depender de convites por e-mail entre contas ([issue #25](https://github.com/Gusta-071/pocket-plan/issues/25)).
 - **Parcelas variáveis (SAC).** O parcelamento (RN-56) usa parcelas de valor fixo, como na tabela Price; financiamentos em que a parcela diminui todo mês ficam para depois.
 - **Carteira de investimentos (RN-35 a RN-41).** Fica para depois. Se for retomada e o CDI histórico (RN-38) se mostrar complexo demais para o prazo, a alternativa é aplicar a taxa anual atual do CDI (série 4389) a todo o período, documentando a simplificação.

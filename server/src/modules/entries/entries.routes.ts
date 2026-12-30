@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { currentUser, requireAuth } from '../auth/auth.session.js';
-import { entryIdSchema, entrySchema, listEntriesQuerySchema, paidSchema, repeatSchema, updateEntrySchema } from './entries.schemas.js';
+import { deleteQuerySchema, entryIdSchema, entrySchema, listEntriesQuerySchema, paidSchema, repeatSchema, updateEntrySchema } from './entries.schemas.js';
 import * as entries from './entries.service.js';
 
 export const entryRoutes = Router();
@@ -27,7 +27,8 @@ entryRoutes.patch('/:id/paid', async (req, res) => {
 });
 
 entryRoutes.delete('/:id', async (req, res) => {
-  await entries.deleteEntry(currentUser(res).id, entryIdSchema.parse(req.params.id));
+  const { scope } = deleteQuerySchema.parse(req.query);
+  await entries.deleteEntry(currentUser(res).id, entryIdSchema.parse(req.params.id), scope);
   res.status(204).end();
 });
 

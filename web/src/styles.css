@@ -375,6 +375,7 @@ table.visually-hidden { display: block; }
 .choice > span { display: grid; gap: 2px; }
 .preview { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--color-track); }
 .segmented--three { grid-template-columns: repeat(3, 1fr); margin-bottom: 0; }
+.segmented--stack { grid-template-columns: 1fr; margin-bottom: 0; }
 .segmented__option[aria-checked='true'] { background: var(--color-surface); color: var(--color-primary); box-shadow: var(--shadow-soft); }
 
 /* Lançamentos */

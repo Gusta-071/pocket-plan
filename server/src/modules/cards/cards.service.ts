@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { today } from '../../../../shared/period.js';
 import { budgetUsage, type BudgetStatus } from '../budgets/budgets.core.js';
 import { categoryNameKey, type CategoryColor } from '../categories/categories.constants.js';
-import { toPublicEntry } from '../entries/entries.service.js';
+import { entryInclude, toPublicEntry } from '../entries/entries.service.js';
 import { closingForDue, invoiceStatus, type InvoiceStatus } from '../../../../shared/invoice.js';
 import { MAX_CARDS, type createCardSchema, type updateCardSchema } from './cards.schemas.js';
 
@@ -126,7 +126,7 @@ export async function listInvoices(userId: number, cardId: number): Promise<Publ
   const todayValue = today();
   const rows = await prisma.entry.findMany({
     where: { userId, cardId },
-    include: { installment: { select: { count: true } } },
+    include: entryInclude,
     orderBy: [{ date: 'asc' }, { id: 'asc' }],
   });
   const byDue = new Map<string, typeof rows>();

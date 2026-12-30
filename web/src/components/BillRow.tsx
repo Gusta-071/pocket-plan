@@ -71,7 +71,7 @@ export function BillRow({
         <span className="entry__text">
           <span className="list__label bill__label">{label}</span>
           <span className="muted small">
-            {[dueText(item), details].filter(Boolean).join(' · ')}
+            {[item.invoice ? null : `#${item.number}`, dueText(item), details].filter(Boolean).join(' · ')}
             {item.overdue && <span className="badge badge--danger">Atrasado</span>}
           </span>
         </span>
@@ -130,7 +130,7 @@ export function InvoiceSheet({
                 <span className="entry__text">
                   <span className="list__label">{entryLabel(entry, category?.name ?? 'Compra')}</span>
                   <span className="muted small">
-                    Compra em {formatDate(entry.date)}
+                    #{entry.number} · Compra em {formatDate(entry.date)}
                     {category && entry.description ? ` · ${category.name}` : ''}
                   </span>
                 </span>
