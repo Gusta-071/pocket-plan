@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { CATEGORY_COLORS, type Category, type CategoryType } from '../lib/categories';
 import type { Card, PaymentMethod } from '../lib/payments';
+import { Field } from './Form';
 import { Sheet } from './Sheet';
 
 /** RN-71a: filtros da lista de lançamentos. Lista vazia: sem esse filtro. */
 export type EntryFilters = {
+  /** RN-71b: texto ou número do lançamento; vazio, sem busca. Busca em todos os meses. */
+  search: string;
   /** Vazio ou os dois tipos: todos. */
   types: CategoryType[];
   categoryIds: number[];
@@ -12,11 +15,11 @@ export type EntryFilters = {
   cardIds: number[];
 };
 
-export const NO_FILTERS: EntryFilters = { types: [], categoryIds: [], methodIds: [], cardIds: [] };
+export const NO_FILTERS: EntryFilters = { search: '', types: [], categoryIds: [], methodIds: [], cardIds: [] };
 
 /** Quantos filtros estão em uso (tipo, categoria e forma de pagamento), para o número no botão. */
 export function activeFilterCount(filters: EntryFilters): number {
-  return (filters.types.length === 1 ? 1 : 0) + (filters.categoryIds.length > 0 ? 1 : 0) + (filters.methodIds.length + filters.cardIds.length > 0 ? 1 : 0);
+  return (filters.search ? 1 : 0) + (filters.types.length === 1 ? 1 : 0) + (filters.categoryIds.length > 0 ? 1 : 0) + (filters.methodIds.length + filters.cardIds.length > 0 ? 1 : 0);
 }
 
 /** O tipo único escolhido, ou `null` quando aparecem receitas e despesas. */
@@ -48,13 +51,14 @@ export function EntryFiltersSheet({ value, categories, methods, cards, onApply, 
   // Receitas não têm forma de pagamento (RN-67).
   const showPayment = type !== 'INCOME';
 
-  function apply() {
+  function apply(event?: FormEvent) {
+    event?.preventDefault();
     const types = draft.types.length === 2 ? [] : draft.types;
     const only = types.length === 1 ? types[0] : null;
     // Uma categoria de outro tipo, ou uma forma de pagamento com só receitas, não teria o que mostrar.
     const categoryIds = draft.categoryIds.filter((id) => only === null || categories.find((c) => c.id === id)?.type === only);
     const payment = only === 'INCOME' ? { methodIds: [], cardIds: [] } : { methodIds: draft.methodIds, cardIds: draft.cardIds };
-    onApply({ types, categoryIds, ...payment });
+    onApply({ search: draft.search.trim().slice(0, 60), types, categoryIds, ...payment });
   }
 
   const chip = (key: string, label: string, pressed: boolean, onClick: () => void, color?: string) => (
@@ -66,7 +70,19 @@ export function EntryFiltersSheet({ value, categories, methods, cards, onApply, 
 
   return (
     <Sheet title="Filtros" onClose={onClose}>
-      <div className="form">
+      <form className="form" onSubmit={apply}>
+        <Field
+          label="Buscar"
+          type="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          maxLength={60}
+          placeholder="Ex.: Netflix ou #12"
+          value={draft.search}
+          onChange={(e) => setDraft((d) => ({ ...d, search: e.target.value }))}
+          hint="Na descrição, na categoria ou pelo número do lançamento. Procura em todos os meses."
+        />
+
         <fieldset className="filter-group">
           <legend>Tipo</legend>
           <div className="filter-chips">
@@ -110,13 +126,13 @@ export function EntryFiltersSheet({ value, categories, methods, cards, onApply, 
           </fieldset>
         )}
 
-        <button className="button" type="button" onClick={apply}>
+        <button className="button" type="submit">
           Aplicar
         </button>
         <button className="button button--ghost" type="button" onClick={() => onApply(NO_FILTERS)}>
           Limpar filtros
         </button>
-      </div>
+      </form>
     </Sheet>
   );
 }
