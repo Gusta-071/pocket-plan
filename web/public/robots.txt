@@ -1,0 +1,3 @@
+# Pocket Plan: app de uso privado, fora dos buscadores (RN-73a).
+User-agent: *
+Disallow: /
