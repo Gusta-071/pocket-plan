@@ -160,6 +160,14 @@ async function invoiceWasPaid(userId: number, cardId: number, payDate: string, e
 const REOPENED_WARNING = (payDate: string) =>
   `A fatura que vence em ${formatDate(payDate)} já estava paga e voltou a ficar pendente com esta compra.`;
 
+/** RN-56: só compras no cartão de crédito são parceladas. */
+const ONLY_ON_CREDIT = () =>
+  fieldError(
+    'INSTALLMENTS_ONLY_ON_CREDIT',
+    'installments.count',
+    'Só compras no cartão de crédito podem ser parceladas. Para uma conta que se repete todo mês, use "Repetir por quantos meses".',
+  );
+
 /** Lançamento do usuário; de outro usuário responde como inexistente (RN-04). */
 async function findOwned(userId: number, id: number) {
   const entry = await prisma.entry.findFirst({ where: { id, userId }, include: withInstallment });
@@ -243,6 +251,7 @@ async function createNewEntry(userId: number, input: CreateInput) {
   const payment = await checkPayment(userId, input);
   const todayValue = today();
   const { installments, clientId, months = 1, ...fields } = input;
+  if (installments && payment.cardId === null) throw ONLY_ON_CREDIT();
   const base = { ...fields, paymentMethodId: payment.paymentMethodId, cardId: payment.cardId, userId };
 
   if (!installments) {
@@ -353,6 +362,8 @@ async function updateInstallment(
   payment: Payment,
   todayValue: string,
 ) {
+  // RN-56: um parcelamento no cartão não passa para outra forma; os antigos, de outras formas, continuam valendo.
+  if (current.cardId !== null && payment.cardId === null) throw ONLY_ON_CREDIT();
   const parcels = await prisma.entry.findMany({ where: { userId, installmentId: current.installmentId }, orderBy: { installmentNumber: 'asc' } });
   const dateChanged = input.date !== current.date;
   // A parcela editada fica com a data informada; as demais acompanham, mês a mês.

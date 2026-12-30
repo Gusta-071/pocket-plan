@@ -2,7 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-import { createVerifiedUser, paymentMethodIdOf, resetDatabase } from './helpers.js';
+import { createVerifiedUser, creditPaymentOf, paymentMethodIdOf, resetDatabase } from './helpers.js';
 
 vi.mock('../src/lib/mailer.js', () => ({ sendMail: vi.fn() }));
 
@@ -42,7 +42,7 @@ describe('envio repetido sem duplicar (RN-86)', () => {
   });
 
   it('vale para o parcelamento inteiro: nenhuma parcela a mais', async () => {
-    const body = expense({ clientId, amountCents: 30000, installments: { count: 3, mode: 'TOTAL' } });
+    const body = expense({ ...(await creditPaymentOf(app, cookie)), clientId, amountCents: 30000, installments: { count: 3, mode: 'TOTAL' } });
     const first = await create(body).expect(201);
     const again = await create(body).expect(200);
 
