@@ -202,6 +202,20 @@ describe('listagem e totais (RN-26, RN-27)', () => {
     expect(byCategory.body.totals.expensePaid).toBe(2500);
   });
 
+  it('aceita mais de um tipo e mais de uma categoria, e recusa filtros inválidos (RN-71a)', async () => {
+    const both = await list('start=2026-11-01&end=2026-11-30&type=INCOME,EXPENSE');
+    const all = await list('start=2026-11-01&end=2026-11-30');
+    expect(both.body.entries).toHaveLength(all.body.entries.length);
+
+    const twoCategories = await list(`start=2026-11-01&end=2026-11-30&categoryId=${leisure},${salary}`);
+    expect(twoCategories.body.entries.every((e: Entry) => e.categoryId === leisure || e.categoryId === salary)).toBe(true);
+    expect(twoCategories.body.entries.length).toBeGreaterThan(1);
+
+    for (const query of ['type=OUTRO', 'categoryId=abc', 'categoryId=1,,2', 'categoryId=0', 'paymentMethodId=-1']) {
+      expect((await list(`start=2026-11-01&end=2026-11-30&${query}`)).status).toBe(400);
+    }
+  });
+
   it('exige um intervalo válido', async () => {
     expect((await list('start=2026-11-30&end=2026-11-01')).status).toBe(400);
     expect((await list('')).status).toBe(400);

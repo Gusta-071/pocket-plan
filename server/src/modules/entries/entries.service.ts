@@ -185,10 +185,15 @@ export async function listEntries(userId: number, query: z.infer<typeof listEntr
     where: {
       userId,
       date: { gte: query.start, lte: query.end },
-      ...(query.type && { type: query.type }),
-      ...(query.categoryId && { categoryId: query.categoryId }),
-      ...(query.paymentMethodId && { paymentMethodId: query.paymentMethodId }),
-      ...(query.cardId && { cardId: query.cardId }),
+      // RN-71a: dentro de um filtro, basta ser um dos escolhidos; forma de pagamento e cartão contam como um filtro só.
+      ...(query.type && { type: { in: query.type } }),
+      ...(query.categoryId && { categoryId: { in: query.categoryId } }),
+      ...((query.paymentMethodId || query.cardId) && {
+        OR: [
+          ...(query.paymentMethodId ? [{ paymentMethodId: { in: query.paymentMethodId } }] : []),
+          ...(query.cardId ? [{ cardId: { in: query.cardId } }] : []),
+        ],
+      }),
     },
     include: withInstallment,
     orderBy: [{ date: 'desc' }, { id: 'desc' }],
