@@ -7,7 +7,8 @@ import { activeFilterCount, EntryFiltersSheet, NO_FILTERS, singleType, type Entr
 import { Alert } from '../components/Form';
 import { PeriodNav } from '../components/PeriodNav';
 import { useReloadOnQueueSent } from '../components/QueueStatus';
-import { useEntryQueue } from '../lib/entryQueue';
+import { enqueueEntry, failureAction, newClientId, useEntryQueue } from '../lib/entryQueue';
+import { withQueuedChanges } from '../lib/queuedChanges';
 import { api } from '../lib/api';
 import { CATEGORY_COLORS, type Category } from '../lib/categories';
 import { formatMoney, formatSigned } from '../lib/money';
@@ -98,8 +99,11 @@ export function EntriesPage({ user }: { user: User }) {
 
   // RN-87: o que ainda está só neste aparelho, no período e nos filtros escolhidos.
   const searchText = filters.search.toLowerCase();
+  // RN-87a: as mudanças ainda na fila já aparecem na lista.
+  const shown = withQueuedChanges(data?.entries ?? [], queue, today());
   const queued = queue.filter(
     (item) =>
+      (item.op ?? 'create') === 'create' &&
       (searchText ? item.label.toLowerCase().includes(searchText) : item.date >= period.start && item.date <= period.end) &&
       (filters.types.length === 0 || filters.types.includes(item.type)) &&
       (filters.categoryIds.length === 0 || filters.categoryIds.includes(Number(item.payload.categoryId))),
@@ -134,7 +138,7 @@ export function EntriesPage({ user }: { user: User }) {
   }
 
   const groups: { date: string; entries: Entry[] }[] = [];
-  for (const entry of data?.entries ?? []) {
+  for (const entry of shown.entries) {
     const last = groups.at(-1);
     if (last?.date === entry.date) last.entries.push(entry);
     else groups.push({ date: entry.date, entries: [entry] });
@@ -159,6 +163,20 @@ export function EntriesPage({ user }: { user: User }) {
       void load();
     } catch (err) {
       patch(entry.paid);
+      // RN-87a: sem internet, o check entra na fila; a lista o mostra até o envio.
+      if (failureAction(err).kind === 'retry') {
+        enqueueEntry(user.id, {
+          clientId: newClientId(),
+          op: 'paid',
+          entryId: entry.id,
+          payload: { paid },
+          label: `${paid ? 'Marcar' : 'Desmarcar'} o #${entry.number}: ${entryLabel(entry, byId.get(entry.categoryId)?.name ?? 'lançamento')}`,
+          amountCents: entry.amountCents,
+          type: entry.type,
+          date: entry.date,
+        });
+        return;
+      }
       setLoadError(err instanceof Error ? err.message : 'Não foi possível atualizar o lançamento.');
     }
   }
@@ -354,6 +372,7 @@ export function EntriesPage({ user }: { user: User }) {
                             ]
                               .filter(Boolean)
                               .join(' · ')}
+                            {shown.waiting.has(entry.id) && <span className="badge">⏳ Aguardando envio</span>}
                             {entry.overdue ? (
                               <span className="badge badge--danger">Atrasado</span>
                             ) : (

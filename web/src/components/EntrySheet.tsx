@@ -88,7 +88,15 @@ export function EntrySheet({ mode, categories, methods, cards, onClose, onSaved 
     return <RepeatSheet entry={current.entry} onBack={() => setView('form')} onClose={onClose} onDone={() => onSaved(current.entry.date)} />;
   }
   if (current.kind === 'edit' && view === 'delete') {
-    return <DeleteSheet entry={current.entry} onBack={() => setView('form')} onClose={onClose} onDone={() => onSaved(current.entry.date)} />;
+    return (
+      <DeleteSheet
+        entry={current.entry}
+        categoryName={categories.find((c) => c.id === current.entry.categoryId)?.name ?? 'Lançamento'}
+        onBack={() => setView('form')}
+        onClose={onClose}
+        onDone={(warning) => onSaved(current.entry.date, warning)}
+      />
+    );
   }
   return (
     <FormSheet
@@ -193,10 +201,12 @@ function FormSheet({
     const problems: { path: string; message: string }[] = [];
     if (!(draft.amountCents > 0)) problems.push({ path: 'amountCents', message: 'O valor deve ser maior que zero.' });
     if (!draft.date || draft.date < MIN_ENTRY_DATE) problems.push({ path: 'date', message: 'Informe uma data a partir de 01/01/2000.' });
-    else if (draft.date > maxEntryDate()) problems.push({ path: 'date', message: `A data pode ser no máximo ${formatDate(maxEntryDate())} (12 meses à frente).` });
+    // RN-23: parcelas e repetições podem passar de 12 meses (RN-56, RN-25b).
+    else if (draft.date > maxEntryDate() && !original?.installment && !original?.series) problems.push({ path: 'date', message: `A data pode ser no máximo ${formatDate(maxEntryDate())} (12 meses à frente).` });
     if (!options.some((c) => c.id === draft.categoryId)) problems.push({ path: 'categoryId', message: 'Escolha a categoria.' });
     if (draft.type === 'EXPENSE') {
-      if (!methods.some((m) => m.id === draft.paymentMethodId && m.selectable)) problems.push({ path: 'paymentMethodId', message: 'Escolha a forma de pagamento.' });
+      // RN-70 e RN-57: na edição, a forma "Não informada" e o cartão arquivado do próprio lançamento continuam valendo.
+      if (!methodOptions.some((m) => m.id === draft.paymentMethodId)) problems.push({ path: 'paymentMethodId', message: 'Escolha a forma de pagamento.' });
       else if (isCredit && !cardOptions.some((c) => c.id === draft.cardId)) problems.push({ path: 'cardId', message: 'Escolha o cartão usado na compra.' });
     }
     return problems;
@@ -217,8 +227,27 @@ function FormSheet({
       ...(repeating && { months }),
     };
     if (mode.kind === 'edit') {
-      const result = await api<{ warning?: string }>(`/entries/${mode.entry.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-      onSaved(draft.date, result.warning);
+      try {
+        const result = await api<{ warning?: string }>(`/entries/${mode.entry.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        onSaved(draft.date, result.warning);
+      } catch (error) {
+        // RN-87a: sem internet, a edição entra na fila do aparelho.
+        if (!user || failureAction(error).kind !== 'retry') throw error;
+        const problems = offlineProblems();
+        if (problems.length > 0) throw new ApiError(400, { error: { code: 'VALIDATION_ERROR', message: 'Confira os campos.', fields: problems } });
+        const category = categories.find((c) => c.id === draft.categoryId)?.name ?? 'Lançamento';
+        enqueueEntry(user.id, {
+          clientId: newClientId(),
+          op: 'update',
+          entryId: mode.entry.id,
+          payload,
+          label: `Alteração no #${mode.entry.number}: ${payload.description ?? category}`,
+          amountCents: draft.amountCents,
+          type: draft.type,
+          date: draft.date,
+        });
+        onSaved(draft.date, 'Sem internet: a alteração ficou neste aparelho e será enviada quando a conexão voltar.');
+      }
       return;
     }
     const withCode = { ...payload, clientId };
@@ -513,12 +542,42 @@ function RepeatSheet({ entry, onBack, onClose, onDone }: { entry: Entry; onBack:
 type DeleteScope = 'one' | 'following' | 'all';
 
 /** RN-25: numa repetição, só este, este e os próximos, ou todos. */
-function DeleteSheet({ entry, onBack, onClose, onDone }: { entry: Entry; onBack: () => void; onClose: () => void; onDone: () => void }) {
+function DeleteSheet({
+  entry,
+  categoryName,
+  onBack,
+  onClose,
+  onDone,
+}: {
+  entry: Entry;
+  categoryName: string;
+  onBack: () => void;
+  onClose: () => void;
+  onDone: (warning?: string) => void;
+}) {
   const inSeries = !entry.installment && entry.series !== null && entry.series.count > 1;
   const [scope, setScope] = useState<DeleteScope>('one');
+  const { user } = useAuth();
   const remove = useSubmit(async () => {
-    await api(`/entries/${entry.id}${inSeries ? `?scope=${scope}` : ''}`, { method: 'DELETE' });
-    onDone();
+    try {
+      await api(`/entries/${entry.id}${inSeries ? `?scope=${scope}` : ''}`, { method: 'DELETE' });
+      onDone();
+    } catch (error) {
+      // RN-87a: sem internet, a exclusão entra na fila do aparelho.
+      if (!user || failureAction(error).kind !== 'retry') throw error;
+      enqueueEntry(user.id, {
+        clientId: newClientId(),
+        op: 'delete',
+        entryId: entry.id,
+        ...(inSeries && { scope }),
+        payload: {},
+        label: `Exclusão do #${entry.number}: ${entryLabel(entry, categoryName)}`,
+        amountCents: entry.amountCents,
+        type: entry.type,
+        date: entry.date,
+      });
+      onDone('Sem internet: a exclusão ficou neste aparelho e será enviada quando a conexão voltar.');
+    }
   });
   const scopes: [DeleteScope, string][] = [
     ['one', 'Só este'],

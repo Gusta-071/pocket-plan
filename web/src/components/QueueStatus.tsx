@@ -75,9 +75,16 @@ export function QueueStatus({ userId }: { userId: number }) {
     return () => clearTimeout(timer);
   }, [justSent]);
 
-  const pending = queue.filter((item) => item.status === 'pending').length;
+  const pendingItems = queue.filter((item) => item.status === 'pending');
+  const pending = pendingItems.length;
   const rejected = queue.length - pending;
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  // RN-87a: lançamentos novos e mudanças em lançamentos que já existem.
+  const creates = pendingItems.filter((item) => (item.op ?? 'create') === 'create').length;
+  const changes = pending - creates;
+  const pendingText = [creates > 0 && plural(creates, 'lançamento', 'lançamentos'), changes > 0 && plural(changes, 'alteração', 'alterações')]
+    .filter(Boolean)
+    .join(' e ');
 
   if (queue.length === 0 && online && !justSent) return null;
 
@@ -86,17 +93,17 @@ export function QueueStatus({ userId }: { userId: number }) {
       <div className={`queue-status ${queue.length === 0 && online ? 'queue-status--ok' : ''}`} role="status">
         {queue.length === 0 && justSent > 0 && (
           <span className="queue-status__item">
-            ✓ {plural(justSent, 'lançamento enviado', 'lançamentos enviados')}
+            ✓ Tudo enviado ({justSent})
           </span>
         )}
         {!online && queue.length === 0 && (
           <span className="queue-status__item">
-            Sem internet. Você pode lançar normalmente: os lançamentos ficam neste aparelho e são enviados quando a conexão voltar.
+            Sem internet. Você pode lançar e alterar normalmente: tudo fica neste aparelho e é enviado quando a conexão voltar.
           </span>
         )}
         {pending > 0 && (
           <span className="queue-status__item">
-            ⏳ {plural(pending, 'lançamento aguardando envio', 'lançamentos aguardando envio')}
+            ⏳ {pendingText} aguardando envio
             {!online && ' (sem internet)'}
           </span>
         )}
@@ -118,12 +125,12 @@ export function QueueStatus({ userId }: { userId: number }) {
       </div>
 
       {open && (
-        <Sheet title="Lançamentos neste aparelho" onClose={() => setOpen(false)}>
+        <Sheet title="Neste aparelho" onClose={() => setOpen(false)}>
           <p className="muted small">
-            Feitos sem internet. Os que aguardam envio vão sozinhos quando a conexão voltar; os recusados precisam de você.
+            Feito sem internet. O que aguarda envio vai sozinho quando a conexão voltar, na ordem em que foi feito; o que foi recusado precisa de você.
           </p>
           {queue.length === 0 ? (
-            <p className="muted small">Nenhum lançamento aguardando.</p>
+            <p className="muted small">Nada aguardando.</p>
           ) : (
             <ul className="list">
               {queue.map((item) => (
@@ -160,7 +167,7 @@ export function QueueStatus({ userId }: { userId: number }) {
                         type="button"
                         className="link-button small"
                         onClick={() => {
-                          if (window.confirm('Descartar este lançamento? Ele ainda não foi enviado e será perdido.')) discardQueued(userId, item.clientId);
+                          if (window.confirm('Descartar? Ainda não foi enviado e será perdido.')) discardQueued(userId, item.clientId);
                         }}
                       >
                         Descartar
