@@ -10,6 +10,10 @@ updates:
       # Atualizações menores e correções num único pull request por semana.
       menores:
         update-types: [minor, patch]
+        exclude-patterns: ["prisma", "@prisma/*"]
+      # O Prisma tem de andar junto: linha de comando, cliente e adaptador do Postgres na mesma versão.
+      prisma:
+        patterns: ["prisma", "@prisma/*"]
     ignore:
       # Os tipos do Node acompanham a versão em que o app roda (22, ver .nvmrc e engines no package.json).
       # Uma versão maior traria tipos de recursos que o servidor não tem. Atualizar junto com o Node.
