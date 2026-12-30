@@ -35,6 +35,17 @@ export async function createVerifiedUser(app: Express, email = 'ana@example.com'
   return sessionCookieOf(response);
 }
 
+/** Cria um cartão e devolve a forma "Crédito" com ele, para compras parceladas (RN-56). */
+export async function creditPaymentOf(app: Express, cookie: string): Promise<{ paymentMethodId: number; cardId: number }> {
+  const paymentMethodId = await paymentMethodIdOf(app, cookie, 'CREDIT');
+  const response = await request(app)
+    .post('/api/cards')
+    .set('Cookie', cookie)
+    .send({ name: 'Cartão', color: 'purple', limitCents: 10000000, closingDay: 23, dueDay: 2 })
+    .expect(201);
+  return { paymentMethodId, cardId: response.body.card.id };
+}
+
 /** Id de uma forma de pagamento da conta (RN-67, RN-68), pelo tipo. Despesas exigem uma. */
 export async function paymentMethodIdOf(app: Express, cookie: string, kind = 'PIX'): Promise<number> {
   const response = await request(app).get('/api/payment-methods').set('Cookie', cookie).expect(200);

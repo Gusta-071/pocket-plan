@@ -152,7 +152,9 @@ function FormSheet({
   // RN-56: parcelar só na criação; a parcela editada vale para todas (RN-56a).
   const [installments, setInstallments] = useState<{ count: string; mode: 'TOTAL' | 'INSTALLMENT' }>({ count: '', mode: 'TOTAL' });
   const parcel = original?.installment ?? null;
-  const canParcel = mode.kind === 'create' && draft.type === 'EXPENSE';
+  // RN-56: só compras no cartão de crédito são parceladas.
+  const isCredit = draft.type === 'EXPENSE' && methods.find((m) => m.id === draft.paymentMethodId)?.kind === 'CREDIT';
+  const canParcel = mode.kind === 'create' && isCredit;
   const parsedCount = canParcel ? parseCount(installments.count) : 1;
   const count = parsedCount ?? 1;
   const parcelling = canParcel && count > 1;
@@ -170,7 +172,6 @@ function FormSheet({
   // RN-70 e RN-57: na edição, a despesa antiga mantém a "Não informada" e o cartão arquivado.
   const methodOptions = methods.filter((m) => m.selectable || m.id === original?.paymentMethodId);
   const cardOptions = cards.filter((c) => !c.archived || c.id === original?.cardId);
-  const isCredit = draft.type === 'EXPENSE' && methods.find((m) => m.id === draft.paymentMethodId)?.kind === 'CREDIT';
   const chosenCard = isCredit ? cards.find((c) => c.id === draft.cardId) : undefined;
   // RN-53: mostra em que fatura a compra (ou a primeira parcela) vai entrar, com a mesma conta do servidor.
   const invoice = chosenCard && draft.date ? invoiceFor(draft.date, chosenCard.closingDay, chosenCard.dueDay) : null;
@@ -290,16 +291,6 @@ function FormSheet({
           onChange={(amountCents) => setDraft((d) => ({ ...d, amountCents }))}
           error={save.fieldErrors.amountCents}
         />
-
-        {canParcel && (
-          <InstallmentFields
-            value={installments}
-            onChange={setInstallments}
-            amountCents={draft.amountCents}
-            count={parsedCount}
-            error={countErrors['installments.count'] ?? save.fieldErrors['installments.count']}
-          />
-        )}
 
         {/* RN-19: texto livre para lembrar do que se trata. Fica logo depois do valor para não passar despercebido. */}
         <Field
@@ -438,6 +429,16 @@ function FormSheet({
               </span>
             )}
           </div>
+        )}
+
+        {canParcel && (
+          <InstallmentFields
+            value={installments}
+            onChange={setInstallments}
+            amountCents={draft.amountCents}
+            count={parsedCount}
+            error={countErrors['installments.count'] ?? save.fieldErrors['installments.count']}
+          />
         )}
 
         <button className="button" type="submit" disabled={save.submitting}>
@@ -615,7 +616,7 @@ function InstallmentFields({
         placeholder="1"
         value={value.count}
         onChange={(e) => onChange({ ...value, count: e.target.value })}
-        hint="Vazio ou 1: à vista. De 2 a 120: uma parcela por mês, ligadas entre si."
+        hint="Vazio ou 1: à vista. De 2 a 120: uma parcela por mês, cada uma na sua fatura."
         error={error}
       />
       {parcelling && (

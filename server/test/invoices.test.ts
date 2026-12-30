@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { prisma } from '../src/lib/prisma.js';
 import { createVerifiedUser, paymentMethodIdOf, resetDatabase } from './helpers.js';
 
 vi.mock('../src/lib/mailer.js', () => ({ sendMail: vi.fn() }));
@@ -182,14 +183,32 @@ describe('parcelamento (RN-56, RN-56a)', () => {
 
   it('pela parcela, com juros: total = parcela × número de parcelas; pode passar de 12 meses', async () => {
     const parcels: Entry[] = (
-      await post({ type: 'EXPENSE', amountCents: 125000, date: '2026-11-10', categoryId: food, paymentMethodId: boleto, installments: { count: 120, mode: 'INSTALLMENT' } })
+      await post(purchase({ amountCents: 125000, date: '2026-11-10', installments: { count: 120, mode: 'INSTALLMENT' } }))
     ).body.entries;
     expect(parcels).toHaveLength(120);
     expect(parcels.every((p) => p.amountCents === 125000)).toBe(true);
     expect(parcels.at(-1)!.date).toBe('2036-10-10');
-    // À vista, cada parcela tem o próprio check: as futuras nascem pendentes.
-    expect(parcels[0]!.paid).toBe(true);
-    expect(parcels[1]!.paid).toBe(false);
+  });
+
+  it('só no cartão de crédito; um parcelamento no cartão não passa para outra forma', async () => {
+    for (const paymentMethodId of [pix, boleto]) {
+      const response = await post(purchase({ paymentMethodId, cardId: null, installments: { count: 3, mode: 'TOTAL' } }));
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('INSTALLMENTS_ONLY_ON_CREDIT');
+    }
+    expect(await prisma.entry.count()).toBe(0);
+
+    const parcels: Entry[] = (await post(purchase({ installments: { count: 3, mode: 'TOTAL' } }))).body.entries;
+    const moved = await put(parcels[0]!.id, purchase({ paymentMethodId: pix, cardId: null }));
+    expect(moved.status).toBe(400);
+    expect(moved.body.error.code).toBe('INSTALLMENTS_ONLY_ON_CREDIT');
+  });
+
+  it('um parcelamento antigo, fora do cartão, continua podendo ser editado', async () => {
+    const parcels: Entry[] = (await post(purchase({ installments: { count: 2, mode: 'TOTAL' } }))).body.entries;
+    // Simula um parcelamento no boleto registrado antes da regra.
+    await prisma.entry.updateMany({ where: { id: { in: parcels.map((p) => p.id) } }, data: { paymentMethodId: boleto, cardId: null } });
+    expect((await put(parcels[0]!.id, purchase({ paymentMethodId: boleto, cardId: null, description: 'Carnê' }))).status).toBe(200);
   });
 
   it('de 2 a 120 parcelas, números inteiros; a primeira segue o limite de 12 meses', async () => {
@@ -226,15 +245,14 @@ describe('parcelamento (RN-56, RN-56a)', () => {
   });
 
   it('a parcela editada fica com a data informada; as demais, no mesmo dia do mês ou no último dia', async () => {
-    const boletoPurchase = (body: object) => purchase({ paymentMethodId: boleto, cardId: null, ...body });
-    const parcels: Entry[] = (await post(boletoPurchase({ date: '2026-01-31', installments: { count: 3, mode: 'TOTAL' } }))).body.entries;
+    const parcels: Entry[] = (await post(purchase({ date: '2026-01-31', installments: { count: 3, mode: 'TOTAL' } }))).body.entries;
     expect(parcels.map((p) => p.date)).toEqual(['2026-01-31', '2026-02-28', '2026-03-31']);
 
     const dates = async () => (await listEntries('2026-01-01', '2026-12-31')).map((e) => e.date).sort();
-    await put(parcels[2]!.id, boletoPurchase({ date: '2026-03-30' })).expect(200);
+    await put(parcels[2]!.id, purchase({ date: '2026-03-30' })).expect(200);
     expect(await dates()).toEqual(['2026-01-30', '2026-02-28', '2026-03-30']);
 
-    await put(parcels[1]!.id, boletoPurchase({ date: '2026-02-27' })).expect(200);
+    await put(parcels[1]!.id, purchase({ date: '2026-02-27' })).expect(200);
     expect(await dates()).toEqual(['2026-01-27', '2026-02-27', '2026-03-27']);
   });
 

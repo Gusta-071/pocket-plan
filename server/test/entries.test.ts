@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, addMonths, maxEntryDate, today } from '../../shared/period.js';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-import { createVerifiedUser, paymentMethodIdOf, resetDatabase } from './helpers.js';
+import { createVerifiedUser, creditPaymentOf, paymentMethodIdOf, resetDatabase } from './helpers.js';
 
 vi.mock('../src/lib/mailer.js', () => ({ sendMail: vi.fn() }));
 
@@ -336,7 +336,7 @@ describe('repetir ao criar (RN-25b)', () => {
 
   it('aceita de 1 a 120 meses, só números inteiros, e não junto com o parcelamento', async () => {
     for (const months of [0, -2, 2.5, 121]) expect((await create(expense({ months }))).status).toBe(400);
-    const both = await create(expense({ months: 3, installments: { count: 3, mode: 'TOTAL' } }));
+    const both = await create(expense({ ...(await creditPaymentOf(app, cookie)), months: 3, installments: { count: 3, mode: 'TOTAL' } }));
     expect(both.status).toBe(400);
     expect(await prisma.entry.count()).toBe(0);
     expect((await create(expense({ months: 120 }))).status).toBe(201);
@@ -411,7 +411,7 @@ describe('número do lançamento (RN-19a)', () => {
     const b = (await create(expense())).body.entry as Entry;
     expect([a.number, b.number]).toEqual([1, 2]);
 
-    const parcels: Entry[] = (await create(expense({ installments: { count: 3, mode: 'TOTAL' } }))).body.entries;
+    const parcels: Entry[] = (await create(expense({ ...(await creditPaymentOf(app, cookie)), installments: { count: 3, mode: 'TOTAL' } }))).body.entries;
     expect(parcels.map((e) => e.number)).toEqual([3, 4, 5]);
     const copies: Entry[] = (await repeat(a.id, 2)).body.entries;
     expect(copies.map((e) => e.number)).toEqual([6, 7]);
