@@ -10,6 +10,11 @@ updates:
       # Atualizações menores e correções num único pull request por semana.
       menores:
         update-types: [minor, patch]
+    ignore:
+      # Os tipos do Node acompanham a versão em que o app roda (22, ver .nvmrc e engines no package.json).
+      # Uma versão maior traria tipos de recursos que o servidor não tem. Atualizar junto com o Node.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
